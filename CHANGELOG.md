@@ -4,6 +4,22 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-07
+
+### Added
+
+- **GitHub Packages mirror.** The release workflow publishes the same build as
+  `@SpotlightOn/lossless-rotate` to `npm.pkg.github.com`, authenticated with the short-lived runner
+  token; installing from it needs a GitHub token and the registry mapping (see README).
+- **Signed release assets.** The GitHub release carries the npm tarball and the entry points
+  (`dist/src/index.js`, `dist/src/index.d.ts`, `dist/bin/lossless-rotate.js`) with Sigstore
+  build-provenance attestations: `gh attestation verify <file> --repo SpotlightOn/lossless-rotate`.
+
+### Changed
+
+- npmjs publishing moved to OIDC trusted publishing: no long-lived `NPM_TOKEN`, and the package now
+  shows the npm provenance badge.
+
 ## [0.7.0] - 2026-10-30
 
 ### Added

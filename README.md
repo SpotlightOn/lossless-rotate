@@ -15,7 +15,6 @@ Lossless rotate & crop for JPEGs — in the DCT domain, so **not a single pixel 
 This is a pure TypeScript version of `jpegtran`. There is also a WASM version, which is better tested:
 [`@chimok/jpegtran-js`](https://www.npmjs.com/package/@chimok/jpegtran-js). For JPEG XL there i've build a wasm version: [`@chimok/jxltran-js`](https://www.npmjs.com/package/@chimok/jxltran-js).
 
-
 The AVIF `irot`/`imir` properties are defined by the HEIF standard,
 [ISO/IEC 23008-12:2025](https://www.iso.org/standard/89035.html), and listed for AVIF in the
 [AVIF specification](https://aomediacodec.github.io/av1-avif/) (§9.1.2). Not every browser applies them
@@ -65,8 +64,8 @@ Setting the tag only rewrites ten bytes of the Exif IFD — the image data is un
 ```js
 import { orientation } from "@chimok/lossless-rotate";
 
-await orientation("IMG_0001.jpg");        // -> 6 (0 when there is no tag)
-await orientation("IMG_0001.jpg", 1);     // metadata only, still lossless
+await orientation("IMG_0001.jpg"); // -> 6 (0 when there is no tag)
+await orientation("IMG_0001.jpg", 1); // metadata only, still lossless
 ```
 
 ### Rotate a JPEG losslessly
@@ -95,8 +94,8 @@ Or work purely on buffers:
 import { autoRotateBuffer, setOrientation, canTransform } from "@chimok/lossless-rotate";
 
 const { result, bytes } = autoRotateBuffer(source);
-const tagged = setOrientation(source, 6);   // insert/patch the tag, no rotation
-canTransform(source);                        // false instead of throwing for non-JPEGs
+const tagged = setOrientation(source, 6); // insert/patch the tag, no rotation
+canTransform(source); // false instead of throwing for non-JPEGs
 ```
 
 ### Crop a JPEG
@@ -117,20 +116,20 @@ await autoRotate("IMG_0001.jpg", "out.jpg", { crop: { x: 0, y: 0, width: 1200, h
 
 ### AVIF
 
-An AVIF still image is one ISOBMFF *item*. Its orientation is not a tag in a metadata block but the
+An AVIF still image is one ISOBMFF _item_. Its orientation is not a tag in a metadata block but the
 `irot`/`imir` property pair of that item, which maps onto the eight Exif orientations. `orientation()`
 detects the container from the `ftyp` box and works the same way:
 
 ```js
 import { orientation, autoRotate, canTransform, setOrientation } from "@chimok/lossless-rotate";
 
-await orientation("photo.avif");        // -> 6, from the irot/imir properties (0 when there are none)
-await orientation("photo.avif", 1);     // writes irot 0 explicitly, the image data is untouched
-await orientation("plain.avif", 6);     // adds an irot property (and repairs iloc) when there is none
+await orientation("photo.avif"); // -> 6, from the irot/imir properties (0 when there are none)
+await orientation("photo.avif", 1); // writes irot 0 explicitly, the image data is untouched
+await orientation("plain.avif", 6); // adds an irot property (and repairs iloc) when there is none
 
-await autoRotate("photo.avif", "rotated.avif");  // throws E_UNSUPPORTED
-canTransform(avifBytes);                          // false
-setOrientation(avifBytes, 6);                     // Buffer in, Buffer out
+await autoRotate("photo.avif", "rotated.avif"); // throws E_UNSUPPORTED
+canTransform(avifBytes); // false
+setOrientation(avifBytes, 6); // Buffer in, Buffer out
 ```
 
 The details that matter:
@@ -152,16 +151,16 @@ The details that matter:
   `irot` that belongs to another item is ignored, and a primary item without an `ipma` entry gets one.
 - **Reading tolerates the real world**: `pitm` decides the primary item, `ipma` may use 16-bit or wide
   associations and a version-1 item id, and the properties may sit in any order. A structurally broken
-  box tree is reported as `E_INVALID_AVIF`, and an AVIF *image sequence* (`avis`, track based, with no
+  box tree is reported as `E_INVALID_AVIF`, and an AVIF _image sequence_ (`avis`, track based, with no
   item properties) as `E_UNSUPPORTED_FORMAT`.
 
 ### Options
 
 ```js
 await autoRotate(source, destination, {
-  onImperfect: "warn",    // "warn" (default) or "error"
+  onImperfect: "warn", // "warn" (default) or "error"
   orientationInOutput: 1, // value written to the result, default 1 (correctly oriented)
-  keepMetadata: true,     // carry APPn/COM segments over, default true
+  keepMetadata: true, // carry APPn/COM segments over, default true
   rotateThumbnail: false, // rotate the embedded Exif thumbnail too, default false
   crop: { x: 0, y: 0, width: 1200, height: 900 }, // optional, counted after the rotation
 });
@@ -197,7 +196,7 @@ const { result } = await autoRotate("IMG_0001.jpg", "rotated.jpg", { rotateThumb
   it in the Exif block moves. `0x0202` (length) is rewritten in place, and every 4-byte offset field
   that points behind the thumbnail is shifted by exactly the difference — which is the usual layout
   (`Make`/`Model` first, thumbnail last) needing no fixup at all. One caveat: a MakerNote that stores
-  *absolute* TIFF offsets internally is not fixed up, and a block that declares `SubIFDs` is refused
+  _absolute_ TIFF offsets internally is not fixed up, and a block that declares `SubIFDs` is refused
   rather than mis-shifted.
 
 ## Command line
@@ -215,12 +214,12 @@ npx lossless-rotate set photo.avif 6               # ... also for AVIF
 npx lossless-rotate thumbnail photo.jpg            # extract the embedded Exif thumbnail
 ```
 
-| Command | What it does |
-| --- | --- |
-| `info <file>` | Prints the format, orientation, size, sampling, the transform that would be applied, and (for JPEG) whether an Exif thumbnail is embedded and can be rotated. `--json` prints the same as JSON. |
-| `rotate <file...>` | Rotates JPEGs losslessly. `--thumbnail` rotates the embedded thumbnail too, `--crop WxH+X+Y` keeps only that rectangle, `--strict` refuses imperfect transforms and unaligned crops, `--drop-metadata` drops APPn/COM. Refuses AVIF (`E_UNSUPPORTED`). |
-| `set <file> <orientation>` | Writes the orientation only — the Exif tag for JPEG, the `irot`/`imir` property for AVIF; the image data is copied untouched (a minimal Exif block is added when there is none). |
-| `thumbnail <file>` | Extracts the embedded Exif thumbnail as a JPEG. Exits `1` when there is none. |
+| Command                    | What it does                                                                                                                                                                                                                                           |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `info <file>`              | Prints the format, orientation, size, sampling, the transform that would be applied, and (for JPEG) whether an Exif thumbnail is embedded and can be rotated. `--json` prints the same as JSON.                                                        |
+| `rotate <file...>`         | Rotates JPEGs losslessly. `--thumbnail` rotates the embedded thumbnail too, `--crop WxH+X+Y` keeps only that rectangle, `--strict` refuses imperfect transforms and unaligned crops, `--drop-metadata` drops APPn/COM. Refuses AVIF (`E_UNSUPPORTED`). |
+| `set <file> <orientation>` | Writes the orientation only — the Exif tag for JPEG, the `irot`/`imir` property for AVIF; the image data is copied untouched (a minimal Exif block is added when there is none).                                                                       |
+| `thumbnail <file>`         | Extracts the embedded Exif thumbnail as a JPEG. Exits `1` when there is none.                                                                                                                                                                          |
 
 **`rotate` takes no angle.** Rotating an image is not "turn it by N degrees": how far to turn is
 read from the orientation tag the file already carries (90, 180 or 270, or a mirror). `info` prints it,
@@ -252,18 +251,18 @@ Results are written into `tmp/` (git-ignored, safe to delete) unless `-o/--outpu
 trying something out never modifies the input and never leaves anything behind that would show up in
 `git status`. Errors are printed as `<code>: <message>` and set the exit status to `1`.
 
-## Lossless, but only *perfect* transforms are faithful
+## Lossless, but only _perfect_ transforms are faithful
 
 A lossless transform rearranges whole 8×8 coefficient blocks and the MCU grid. That only lines up
 with the visible image when the image dimensions are a whole number of **MCUs** along the axes a
 transform touches:
 
-| Transform | Perfect when |
-| --- | --- |
-| flip horizontal, rotate 270° | `width` is a multiple of `8 × maxH` |
-| flip vertical, rotate 90° | `height` is a multiple of `8 × maxV` |
-| rotate 180°, transverse | both |
-| transpose | always |
+| Transform                    | Perfect when                         |
+| ---------------------------- | ------------------------------------ |
+| flip horizontal, rotate 270° | `width` is a multiple of `8 × maxH`  |
+| flip vertical, rotate 90°    | `height` is a multiple of `8 × maxV` |
+| rotate 180°, transverse      | both                                 |
+| transpose                    | always                               |
 
 For anything else the padding of the partial edge MCUs moves into the visible area, which shifts the
 image. `lossless-rotate` behaves like `jpegtran`: it performs the transform anyway and reports it.
@@ -305,24 +304,30 @@ A crop has the mirrored constraint — its **origin** has to be on the MCU grid,
 
 Every failure is an `OrientError` with a stable `code`:
 
-| Code | Meaning |
-| --- | --- |
-| `E_CANT_OPEN` | The file could not be opened or read. |
-| `E_UNSUPPORTED_FORMAT` | Not a still image of a supported kind: neither a JPEG (`FF D8`) nor an AVIF (`ftyp` with an AVIF brand) — or an AVIF image sequence (`avis`), which is track based and carries no item properties. |
-| `E_NOT_JPEG` | A buffer-level JPEG entry point got something without an SOI marker. |
-| `E_PREMATURE_END` | The file ends inside a segment or inside the entropy data. |
-| `E_INVALID_EXIF` | The Exif block is structurally broken, has no orientation tag to update, or (with `rotateThumbnail`) cannot be fixed up safely. |
-| `E_INVALID_JPEG` | The JPEG structure is broken (markers, tables, entropy data). |
-| `E_INVALID_AVIF` | The AVIF ISOBMFF structure is broken (a box runs past the end of the file, or `meta`/`iprp`/`ipco`/`ipma` is missing). |
-| `E_INVALID_VALUE` | An argument was out of range (e.g. an orientation outside 1..8, or a crop region that is empty, fractional, negative or outside the image). |
-| `E_UNSUPPORTED` | A feature this package cannot transform losslessly (e.g. arithmetic coding, `onImperfect: "error"`, `onUnaligned: "error"`, rotating or cropping an AVIF, or `rotateThumbnail` on a thumbnail it cannot transform). |
+| Code                   | Meaning                                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `E_CANT_OPEN`          | The file could not be opened or read.                                                                                                                                                                               |
+| `E_UNSUPPORTED_FORMAT` | Not a still image of a supported kind: neither a JPEG (`FF D8`) nor an AVIF (`ftyp` with an AVIF brand) — or an AVIF image sequence (`avis`), which is track based and carries no item properties.                  |
+| `E_NOT_JPEG`           | A buffer-level JPEG entry point got something without an SOI marker.                                                                                                                                                |
+| `E_PREMATURE_END`      | The file ends inside a segment or inside the entropy data.                                                                                                                                                          |
+| `E_INVALID_EXIF`       | The Exif block is structurally broken, has no orientation tag to update, or (with `rotateThumbnail`) cannot be fixed up safely.                                                                                     |
+| `E_INVALID_JPEG`       | The JPEG structure is broken (markers, tables, entropy data).                                                                                                                                                       |
+| `E_INVALID_AVIF`       | The AVIF ISOBMFF structure is broken (a box runs past the end of the file, or `meta`/`iprp`/`ipco`/`ipma` is missing).                                                                                              |
+| `E_INVALID_VALUE`      | An argument was out of range (e.g. an orientation outside 1..8, or a crop region that is empty, fractional, negative or outside the image).                                                                         |
+| `E_UNSUPPORTED`        | A feature this package cannot transform losslessly (e.g. arithmetic coding, `onImperfect: "error"`, `onUnaligned: "error"`, rotating or cropping an AVIF, or `rotateThumbnail` on a thumbnail it cannot transform). |
 
 ## Lower-level API
 
 The transformer and the parsing layers are exported for callers that want to build on them:
 
 ```js
-import { transformJpeg, parseJpeg, decodeCoefficients, frameGeometry, isPerfectTransform } from "@chimok/lossless-rotate";
+import {
+  transformJpeg,
+  parseJpeg,
+  decodeCoefficients,
+  frameGeometry,
+  isPerfectTransform,
+} from "@chimok/lossless-rotate";
 ```
 
 `transformJpeg(bytes, { primitive, crop })` applies one primitive (`flipHorizontal`, `flipVertical`,
@@ -337,11 +342,11 @@ block. The `...InExifBlock` variants take that block with its bounds instead of 
 
 ```js
 import {
-  readOrientationInExifBlock,  // (buffer, tiffOffset, end) -> value
+  readOrientationInExifBlock, // (buffer, tiffOffset, end) -> value
   patchOrientationInExifBlock, // (buffer, tiffOffset, end, value) -> PatchResult
-  buildExifTiff,               // (value) -> a bare TIFF block
-  locateExifThumbnail,         // (buffer, tiffOffset, end) -> ExifThumbnail | null
-  replaceExifThumbnail,        // (buffer, tiffOffset, end, thumbnail, data) -> the new Exif block
+  buildExifTiff, // (value) -> a bare TIFF block
+  locateExifThumbnail, // (buffer, tiffOffset, end) -> ExifThumbnail | null
+  replaceExifThumbnail, // (buffer, tiffOffset, end, thumbnail, data) -> the new Exif block
 } from "@chimok/lossless-rotate";
 ```
 
@@ -350,18 +355,21 @@ the root:
 
 ```js
 import {
-  isAvif, isAvifSequence, avifLayout, avifImageSize, avifPropertyTypes,  // the ISOBMFF layer
+  isAvif,
+  isAvifSequence,
+  avifLayout,
+  avifImageSize,
+  avifPropertyTypes, // the ISOBMFF layer
   readAvifOrientation,
-  writeAvifOrientation,                                   // rebuild meta, fix up iloc
-  setAvifOrientation,                                     // Buffer in, Buffer out
+  writeAvifOrientation, // rebuild meta, fix up iloc
+  setAvifOrientation, // Buffer in, Buffer out
 } from "@chimok/lossless-rotate";
 ```
 
-`isAvifSequence` is true for an AVIF *image sequence* (`avis`, track based, no item properties), which the
+`isAvifSequence` is true for an AVIF _image sequence_ (`avis`, track based, no item properties), which the
 orientation entry points reject with `E_UNSUPPORTED_FORMAT`. `writeAvifOrientation` returns the new bytes
 plus an `AvifPatchResult` (the `PatchResult` shape plus the `irot`/`imir` property indices, their byte
 offsets, and whether `meta` had to be rebuilt).
-
 
 ## Development
 
@@ -425,7 +433,15 @@ entry points as assets, signed with Sigstore build-provenance attestations
 The scope is the npm account: npmjs only accepts `@chimok`, and GitHub Packages would only accept the
 repository owner's scope instead. The release workflow therefore mirrors the package: it publishes the
 same build as `@spotlighton/lossless-rotate` to GitHub Packages (`npm.pkg.github.com`) as well, using
-only the short-lived runner token, so a single name is not required on both registries.
+only the short-lived runner token, so a single name is not required on both registries. Installing
+from the mirror needs a GitHub token (public packages included):
+
+```sh
+# .npmrc in the consuming project; <TOKEN> needs read:packages (PAT, or GITHUB_TOKEN in CI)
+@spotlighton:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=<TOKEN>
+npm install @spotlighton/lossless-rotate
+```
 
 ## Roadmap
 
