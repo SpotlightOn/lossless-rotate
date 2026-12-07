@@ -11,13 +11,13 @@ env:
 
 permissions:
   contents: write # create the GitHub release
+  id-token: write # OIDC token for npm Trusted Publishing and Sigstore attestations
+  attestations: write # persist build-provenance attestations for the release assets
 
 jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,11 +52,10 @@ jobs:
 
       # The package is scoped to the npm account (@chimok), so npmjs is the registry; GitHub Packages
       # would require the scope to match the repository owner instead.
+      # Authentication and provenance go through the OIDC Trusted Publisher — no NPM_TOKEN secret.
+      # Requires npm CLI >= 11.5.1 (bundled with the Node 24 from .nvmrc).
       - name: Publish to npm
-        run: |
-          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
-          printf '\n//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$NPMRC"
-          npm publish --access public
+        run: npm publish --access public
 
       - name: Create GitHub release
         env:
@@ -75,3 +74,27 @@ jobs:
             echo "No CHANGELOG section for v$VERSION - using generated notes." >&2
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
           fi
+
+      # The npm tarball plus the entry points, so a release offers a plain download without
+      # requiring npm at all.
+      - name: Attach download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pnpm pack --pack-destination .
+          TARBALL="$(ls -1 *.tgz | head -n 1)"
+          gh release upload "$GITHUB_REF_NAME" "$TARBALL" \
+            dist/src/index.js dist/src/index.d.ts dist/bin/lossless-rotate.js \
+            --clobber
+
+      # Sigstore-signed SLSA build provenance for the uploaded assets, bound to this run through
+      # the runner's OIDC token. Consumers verify with: gh attestation verify <file>
+      - name: Attest the release assets
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+          subject-path: |
+            *.tgz
+            dist/src/index.js
+            dist/src/index.d.ts
+            dist/bin/lossless-rotate.js
