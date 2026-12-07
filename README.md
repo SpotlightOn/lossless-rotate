@@ -423,7 +423,9 @@ entry points as assets, signed with Sigstore build-provenance attestations
 (`gh attestation verify <file> --repo SpotlightOn/lossless-rotate`).
 
 The scope is the npm account: npmjs only accepts `@chimok`, and GitHub Packages would only accept the
-repository owner's scope instead, so there is no single name that could be published to both.
+repository owner's scope instead. The release workflow therefore mirrors the package: it publishes the
+same build as `@spotlighton/lossless-rotate` to GitHub Packages (`npm.pkg.github.com`) as well, using
+only the short-lived runner token, so a single name is not required on both registries.
 
 ## Roadmap
 

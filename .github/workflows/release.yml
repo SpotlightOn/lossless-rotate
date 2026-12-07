@@ -13,6 +13,7 @@ permissions:
   contents: write # create the GitHub release
   id-token: write # OIDC token for npm Trusted Publishing and Sigstore attestations
   attestations: write # persist build-provenance attestations for the release assets
+  packages: write # publish the @spotlighton mirror to GitHub Packages
 
 jobs:
   publish:
@@ -98,3 +99,22 @@ jobs:
             dist/src/index.js
             dist/src/index.d.ts
             dist/bin/lossless-rotate.js
+
+      # GitHub Packages forces the repository owner as scope while npmjs uses the npm account -
+      # the namespaces differ, so the package goes out twice under its two canonical names:
+      # @chimok to npmjs (via OIDC above) and @spotlighton here, authenticated only with the
+      # short-lived runner token. The `name` rewrite lives in this step's checkout, nothing is
+      # committed, and the @chimok tarball and attestations above are untouched.
+      - name: Publish to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          printf '@spotlighton:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" > ~/.npmrc
+          if npm view "@spotlighton/lossless-rotate@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "@spotlighton/lossless-rotate@${PKG_VERSION} already published, skipping"
+            exit 0
+          fi
+          npm pkg set name=@spotlighton/lossless-rotate
+          pnpm pack --pack-destination . >/dev/null
+          npm publish "./spotlighton-lossless-rotate-${PKG_VERSION}.tgz" --access public
