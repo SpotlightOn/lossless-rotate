@@ -11,13 +11,14 @@ env:
 
 permissions:
   contents: write # create the GitHub release
+  id-token: write # OIDC token for npm Trusted Publishing and Sigstore attestations
+  attestations: write # persist build-provenance attestations for the release assets
+  packages: write # publish the @spotlighton mirror to GitHub Packages
 
 jobs:
   publish:
     name: Publish
     runs-on: ubuntu-latest
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -52,11 +53,10 @@ jobs:
 
       # The package is scoped to the npm account (@chimok), so npmjs is the registry; GitHub Packages
       # would require the scope to match the repository owner instead.
+      # Authentication and provenance go through the OIDC Trusted Publisher — no NPM_TOKEN secret.
+      # Requires npm CLI >= 11.5.1 (bundled with the Node 24 from .nvmrc).
       - name: Publish to npm
-        run: |
-          NPMRC="${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}"
-          printf '\n//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" >> "$NPMRC"
-          npm publish --access public
+        run: npm publish --access public
 
       - name: Create GitHub release
         env:
@@ -75,3 +75,46 @@ jobs:
             echo "No CHANGELOG section for v$VERSION - using generated notes." >&2
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
           fi
+
+      # The npm tarball plus the entry points, so a release offers a plain download without
+      # requiring npm at all.
+      - name: Attach download assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pnpm pack --pack-destination .
+          TARBALL="$(ls -1 *.tgz | head -n 1)"
+          gh release upload "$GITHUB_REF_NAME" "$TARBALL" \
+            dist/src/index.js dist/src/index.d.ts dist/bin/lossless-rotate.js \
+            --clobber
+
+      # Sigstore-signed SLSA build provenance for the uploaded assets, bound to this run through
+      # the runner's OIDC token. Consumers verify with: gh attestation verify <file>
+      - name: Attest the release assets
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+          subject-path: |
+            *.tgz
+            dist/src/index.js
+            dist/src/index.d.ts
+            dist/bin/lossless-rotate.js
+
+      # GitHub Packages forces the repository owner as scope while npmjs uses the npm account -
+      # the namespaces differ, so the package goes out twice under its two canonical names:
+      # @chimok to npmjs (via OIDC above) and @spotlighton here, authenticated only with the
+      # short-lived runner token. The `name` rewrite lives in this step's checkout, nothing is
+      # committed, and the @chimok tarball and attestations above are untouched.
+      - name: Publish to GitHub Packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          printf '@spotlighton:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$GH_TOKEN" > ~/.npmrc
+          if npm view "@spotlighton/lossless-rotate@${PKG_VERSION}" version >/dev/null 2>&1; then
+            echo "@spotlighton/lossless-rotate@${PKG_VERSION} already published, skipping"
+            exit 0
+          fi
+          npm pkg set name=@spotlighton/lossless-rotate
+          pnpm pack --pack-destination . >/dev/null
+          npm publish "./spotlighton-lossless-rotate-${PKG_VERSION}.tgz" --access public
