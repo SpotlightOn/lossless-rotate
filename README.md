@@ -425,7 +425,15 @@ entry points as assets, signed with Sigstore build-provenance attestations
 The scope is the npm account: npmjs only accepts `@chimok`, and GitHub Packages would only accept the
 repository owner's scope instead. The release workflow therefore mirrors the package: it publishes the
 same build as `@spotlighton/lossless-rotate` to GitHub Packages (`npm.pkg.github.com`) as well, using
-only the short-lived runner token, so a single name is not required on both registries.
+only the short-lived runner token, so a single name is not required on both registries. Installing
+from the mirror needs a GitHub token (public packages included):
+
+```sh
+# .npmrc in the consuming project; <TOKEN> needs read:packages (PAT, or GITHUB_TOKEN in CI)
+@spotlighton:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=<TOKEN>
+npm install @spotlighton/lossless-rotate
+```
 
 ## Roadmap
 
