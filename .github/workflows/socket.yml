@@ -9,7 +9,7 @@ name: Socket
 
 on:
   push:
-    branches: ['**']
+    branches: ["**"]
   pull_request:
     types: [opened, synchronize, reopened]
 
@@ -37,7 +37,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          python-version: '3.12'
+          python-version: "3.12"
 
       - name: Install Socket CLI
         run: pip install socketsecurity --upgrade

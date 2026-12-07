@@ -11,15 +11,15 @@ verified.
 
 Decisions taken with the maintainer:
 
-* rotation must be **lossless**;
-* **no native code**: no C/C++ addon, no `sharp`, no prebuilt binary, no compiler step;
-* **TypeScript**, published as compiled ESM plus `.d.ts` (Node does not strip types under `node_modules`), and runnable straight from source in the repository;
-* **zero runtime dependencies**;
-* **orientation handling stays at the metadata/Exif level** — for formats without a coefficient-domain
+- rotation must be **lossless**;
+- **no native code**: no C/C++ addon, no `sharp`, no prebuilt binary, no compiler step;
+- **TypeScript**, published as compiled ESM plus `.d.ts` (Node does not strip types under `node_modules`), and runnable straight from source in the repository;
+- **zero runtime dependencies**;
+- **orientation handling stays at the metadata/Exif level** — for formats without a coefficient-domain
   rotation (AVIF) the properties are changed, the pixels are not;
-* images whose dimensions are not MCU-aligned are transformed anyway with a warning (like `jpegtran`),
+- images whose dimensions are not MCU-aligned are transformed anyway with a warning (like `jpegtran`),
   with an opt-in error;
-* the JPEG standard (ITU-T T.81), the ISO base media file format and the Exif specification are
+- the JPEG standard (ITU-T T.81), the ISO base media file format and the Exif specification are
   the reference, not another library's source. `jpegtran`/`djpeg`/`avifenc`/`avifdec` are used only as
   black-box oracles in the tests.
 
@@ -32,14 +32,14 @@ Runtime floor: **Node.js ≥ 24** (follows from shipping `.ts`).
 A lossless rotation does not touch pixels; it rearranges the **quantized DCT coefficients** that a
 JPEG file stores. Those are integers, and the transforms are exact integer operations:
 
-* 90°/270° and the diagonal mirrors transpose each 8×8 block of coefficients;
-* the mirrors and 180° flip the sign of individual coefficients according to a parity rule;
-* the block grid itself is reordered, and for axis-swapping transforms the sampling factors and the
+- 90°/270° and the diagonal mirrors transpose each 8×8 block of coefficients;
+- the mirrors and 180° flip the sign of individual coefficients according to a parity rule;
+- the block grid itself is reordered, and for axis-swapping transforms the sampling factors and the
   image dimensions are swapped.
 
 Decoding the entropy-coded bit stream and re-encoding it is the only real work, and both are a few
 hundred lines of well-specified bit manipulation (T.81 Annex B/C/F). That is the whole reason this
-package exists without any native dependency. A re-encode through a pixel codec is *not* lossless;
+package exists without any native dependency. A re-encode through a pixel codec is _not_ lossless;
 rearranging the coefficients is.
 
 The alternative of delegating to a WASM `jpegtran` was researched and rejected (see §7).
@@ -78,23 +78,23 @@ buffers.
 
 ### Public API
 
-* `orientation(source, [value])` — read, or set (metadata only).
-* `autoRotate(source, [destination], [options])`, `autoRotateBuffer(bytes, [options])` — rotate losslessly,
+- `orientation(source, [value])` — read, or set (metadata only).
+- `autoRotate(source, [destination], [options])`, `autoRotateBuffer(bytes, [options])` — rotate losslessly,
   optionally cropping in the same pass (`options.crop`).
-* `crop(source, region, [destination], [options])`, `cropBuffer(bytes, region, [options])` — cut a
+- `crop(source, region, [destination], [options])`, `cropBuffer(bytes, region, [options])` — cut a
   rectangle of whole blocks out of a JPEG, optionally after a rotation.
-* `setOrientation`, `canTransform`, `readOrientation`, `patchOrientation`, `insertOrientation`,
+- `setOrientation`, `canTransform`, `readOrientation`, `patchOrientation`, `insertOrientation`,
   `buildExifApp1`, `orientationToString`.
-* `readOrientationInExifBlock`, `patchOrientationInExifBlock`, `buildExifTiff` — the TIFF level, shared
+- `readOrientationInExifBlock`, `patchOrientationInExifBlock`, `buildExifTiff` — the TIFF level, shared
   by the JPEG container and any caller holding a bare TIFF block.
-* `transformFor`, `transformForRotation`, `composeTransforms`, `isIdentity` — the orientation table:
+- `transformFor`, `transformForRotation`, `composeTransforms`, `isIdentity` — the orientation table:
   what a tag asks for, what a quarter turn is, and what two transforms in a row come to (one pass).
-* `locateExifThumbnail`, `replaceExifThumbnail` — the embedded Exif thumbnail (`0x0201`/`0x0202`) and
+- `locateExifThumbnail`, `replaceExifThumbnail` — the embedded Exif thumbnail (`0x0201`/`0x0202`) and
   the offset fixup that replacing it requires.
-* `isAvif`, `avifLayout`, `avifImageSize`, `avifPropertyTypes`, `readAvifOrientation`,
+- `isAvif`, `avifLayout`, `avifImageSize`, `avifPropertyTypes`, `readAvifOrientation`,
   `writeAvifOrientation`, `setAvifOrientation` — the AVIF metadata layer (also reachable as
   `@chimok/lossless-rotate/avif`).
-* `transformJpeg`, `parseJpeg`, `decodeCoefficients`, `frameGeometry`, `isPerfectTransform`,
+- `transformJpeg`, `parseJpeg`, `decodeCoefficients`, `frameGeometry`, `isPerfectTransform`,
   `cropGeometry`, `cropRegionToString` — the layers below (`transformJpeg` takes `crop` as well).
 
 ---
@@ -103,24 +103,24 @@ buffers.
 
 Block-grid mapping, with source dimensions `W × H` blocks and destination `(c, r) = (column, row)`:
 
-| primitive | block mapping | per-block coefficients |
-| --- | --- | --- |
-| `flipHorizontal` | `dest(c,r) <- src(W-1-c, r)` | `(-1)^u · S(u,v)` |
-| `flipVertical` | `dest(c,r) <- src(c, H-1-r)` | `(-1)^v · S(u,v)` |
-| `rotate180` | `dest(c,r) <- src(W-1-c, H-1-r)` | `(-1)^(u+v) · S(u,v)` |
-| `rotate90` | `dest(c,r) <- src(r, H-1-c)` | `(-1)^u · S(v,u)` |
-| `rotate270` | `dest(c,r) <- src(W-1-r, c)` | `(-1)^v · S(v,u)` |
-| `transpose` | `dest(c,r) <- src(r, c)` | `S(v,u)` |
-| `transverse` | `dest(c,r) <- src(W-1-r, H-1-c)` | `(-1)^(u+v) · S(v,u)` |
+| primitive        | block mapping                    | per-block coefficients |
+| ---------------- | -------------------------------- | ---------------------- |
+| `flipHorizontal` | `dest(c,r) <- src(W-1-c, r)`     | `(-1)^u · S(u,v)`      |
+| `flipVertical`   | `dest(c,r) <- src(c, H-1-r)`     | `(-1)^v · S(u,v)`      |
+| `rotate180`      | `dest(c,r) <- src(W-1-c, H-1-r)` | `(-1)^(u+v) · S(u,v)`  |
+| `rotate90`       | `dest(c,r) <- src(r, H-1-c)`     | `(-1)^u · S(v,u)`      |
+| `rotate270`      | `dest(c,r) <- src(W-1-r, c)`     | `(-1)^v · S(v,u)`      |
+| `transpose`      | `dest(c,r) <- src(r, c)`         | `S(v,u)`               |
+| `transverse`     | `dest(c,r) <- src(W-1-r, H-1-c)` | `(-1)^(u+v) · S(v,u)`  |
 
 The four axis-swapping primitives also swap the sampling factors and the image dimensions.
 
 Two consequences that a naive implementation gets wrong:
 
-* **The quantization tables transpose too.** For an axis-swapping transform the coefficients are
+- **The quantization tables transpose too.** For an axis-swapping transform the coefficients are
   transposed, so the quantization table has to follow (`Q'(u,v) = Q(v,u)`); otherwise the dequantized
   image is subtly wrong. `codec.ts` transposes the DQT it writes.
-* **The transform runs on the padded (whole-MCU) block grid.** That grid is what the entropy data
+- **The transform runs on the padded (whole-MCU) block grid.** That grid is what the entropy data
   describes, and using it keeps every transform well defined even for images whose real block grid is
   smaller than a whole number of MCUs. Padding blocks becoming visible is exactly the "imperfect"
   case of §5.
@@ -132,33 +132,33 @@ primitives (`/tmp/opencode/oracle` development scripts; the invariant is also co
 
 `src/orientation.ts` maps the eight Exif orientation values to these primitives:
 
-| value | meaning | primitive |
-| --- | --- | --- |
-| 1 | normal | `none` |
-| 2 | mirror horizontal | `flipHorizontal` |
-| 3 | 180° | `rotate180` |
-| 4 | mirror vertical | `flipVertical` |
-| 5 | transpose | `transpose` |
-| 6 | rotate 90° CW | `rotate90` |
-| 7 | transverse | `transverse` |
-| 8 | rotate 270° CW | `rotate270` |
+| value | meaning           | primitive        |
+| ----- | ----------------- | ---------------- |
+| 1     | normal            | `none`           |
+| 2     | mirror horizontal | `flipHorizontal` |
+| 3     | 180°              | `rotate180`      |
+| 4     | mirror vertical   | `flipVertical`   |
+| 5     | transpose         | `transpose`      |
+| 6     | rotate 90° CW     | `rotate90`       |
+| 7     | transverse        | `transverse`     |
+| 8     | rotate 270° CW    | `rotate270`      |
 
 ---
 
-## 5. When a transform is *perfect*, and what happens when it is not
+## 5. When a transform is _perfect_, and what happens when it is not
 
 `jpeg` geometry is made of whole MCUs. A coefficient transform only lines up with the visible image
 when the image dimensions are a whole number of **MCUs** along the axes the transform touches:
 
-| transform | perfect when |
-| --- | --- |
-| `flipHorizontal`, `rotate270` | `width % (8·maxH) === 0` |
-| `flipVertical`, `rotate90` | `height % (8·maxV) === 0` |
-| `rotate180`, `transverse` | both |
-| `transpose` (and `none`) | always |
+| transform                     | perfect when              |
+| ----------------------------- | ------------------------- |
+| `flipHorizontal`, `rotate270` | `width % (8·maxH) === 0`  |
+| `flipVertical`, `rotate90`    | `height % (8·maxV) === 0` |
+| `rotate180`, `transverse`     | both                      |
+| `transpose` (and `none`)      | always                    |
 
 `isPerfectTransform()` implements this. For anything else the partial edge MCU's padding moves into
-the visible area; the result is still a valid lossless transform of the *padded* image, but it is not
+the visible area; the result is still a valid lossless transform of the _padded_ image, but it is not
 a faithful rotation of the visible pixels. Like `jpegtran`, the package performs the transform anyway
 and reports it in `result.warnings` (`onImperfect: "warn"`, the default); `onImperfect: "error"`
 refuses with `E_UNSUPPORTED` instead. The warning is part of the return value, never a console
@@ -174,10 +174,10 @@ A **crop** has the mirrored condition — its origin, not its dimensions, has to
 **Parse** (`parse.ts`). A hand-written marker walker collects DQT, DHT, DRI, SOF and every SOS, and
 carries APPn/COM segments through unchanged. Two details matter for real files:
 
-* the scan loop skips the entropy-coded data of each scan to find the next marker, because a
+- the scan loop skips the entropy-coded data of each scan to find the next marker, because a
   progressive file has many scans;
-* **Huffman and quantization tables are snapshotted per scan.** A progressive file may redefine a
-  table between scans, and the definition in effect is the last one *before* the scan, not the last in
+- **Huffman and quantization tables are snapshotted per scan.** A progressive file may redefine a
+  table between scans, and the definition in effect is the last one _before_ the scan, not the last in
   the file. (This was a real bug: the progressive fixture redefines table `1-0` four times, and using
   the final definition desynchronised the decoder.)
 
@@ -192,7 +192,7 @@ grid; axis-swapping transforms swap the sampling factors.
 **Encode** (`encoder.ts`, `codec.ts`). The result is always a **baseline sequential** JPEG that keeps
 the source's quantization tables (transposed when the axes swapped) and writes the standard Annex K
 Huffman tables. Restart markers are dropped, which is always legal. Progressive input is therefore
-written out sequential and reported with a warning; progressive *output* is out of scope.
+written out sequential and reported with a warning; progressive _output_ is out of scope.
 
 Metadata: the source's APPn/COM segments are carried over (droppable with `keepMetadata: false`), and
 if there is an Exif APP1 segment its orientation tag is set to `orientationInOutput` (default 1).
@@ -209,10 +209,10 @@ A crop needs no new decode/encode path: the block grid of the region is copied a
 The rule mirrors §5: a crop needs its **origin** on the MCU grid, not its dimensions, because a block
 cannot be cut in half — a far edge inside an MCU only leaves padding that holds no visible pixel.
 
-| asked for (4:2:0, MCU 16×16) | produced | why |
-| --- | --- | --- |
-| `20x20+0+0` | `20x20+0+0` | origin aligned; the edge iMCU is padding |
-| `20x20+5+3` | `25x23+0+0` | origin floors to the grid; the far edge stays at 25×23 |
+| asked for (4:2:0, MCU 16×16) | produced    | why                                                    |
+| ---------------------------- | ----------- | ------------------------------------------------------ |
+| `20x20+0+0`                  | `20x20+0+0` | origin aligned; the edge iMCU is padding               |
+| `20x20+5+3`                  | `25x23+0+0` | origin floors to the grid; the far edge stays at 25×23 |
 
 The origin rounds **down** like `jpegtran`; the applied region is returned and a warning says what it is,
 `onUnaligned: "error"` refuses instead. An empty, fractional, negative or out-of-image region raises
@@ -233,14 +233,14 @@ warning; an AVIF is refused with `E_UNSUPPORTED`, because cropping AV1 means re-
 
 Checked against the registry (as of 2026-10) and, where it mattered, by unpacking the package:
 
-| Option | Lossless | No C / no compiler | Verdict |
-| --- | --- | --- | --- |
-| Own TS coefficient transform (this package) | yes | yes | **chosen** — the only fully dependency-free lossless answer |
-| `jpegtran-bin` (imagemin) | yes | no: prebuilt native binary downloaded at install | rejected as a dependency; used as a test oracle |
-| port of jpegturbo to WASI | yes | no: needs an external `wasmtime` ≥ 47 (WASI 0.3); `node:wasi` cannot run it | rejected |
-| `@cornerstonejs/codec-libjpeg-turbo-8bit` (WASM) | no | yes | rejected: decode/encode only, no transform entry point |
-| `@jsquash/jpeg` / `jpeg-js` | no (decode + re-encode) | yes | not lossless; would only serve a future re-encode fallback |
-| `sharp` / `@julusian/jpeg-turbo` | yes | prebuilt native | rejected by decision |
+| Option                                           | Lossless                | No C / no compiler                                                          | Verdict                                                     |
+| ------------------------------------------------ | ----------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Own TS coefficient transform (this package)      | yes                     | yes                                                                         | **chosen** — the only fully dependency-free lossless answer |
+| `jpegtran-bin` (imagemin)                        | yes                     | no: prebuilt native binary downloaded at install                            | rejected as a dependency; used as a test oracle             |
+| port of jpegturbo to WASI                        | yes                     | no: needs an external `wasmtime` ≥ 47 (WASI 0.3); `node:wasi` cannot run it | rejected                                                    |
+| `@cornerstonejs/codec-libjpeg-turbo-8bit` (WASM) | no                      | yes                                                                         | rejected: decode/encode only, no transform entry point      |
+| `@jsquash/jpeg` / `jpeg-js`                      | no (decode + re-encode) | yes                                                                         | not lossless; would only serve a future re-encode fallback  |
+| `sharp` / `@julusian/jpeg-turbo`                 | yes                     | prebuilt native                                                             | rejected by decision                                        |
 
 So there is no npm package that performs a lossless coefficient-domain JPEG transform without native
 code, and the pure-JS ones all re-encode. The two viable options were "own implementation" or "ship a
@@ -256,7 +256,6 @@ The suites are grouped by format: `test/core/` holds the format-agnostic parts (
 and the public API contract) plus the shared fixture and CLI helpers, `test/jpeg/` and `test/avif/` hold
 the format-specific suites, and `test/fixtures/` is the shared corpus that both read.
 
-
 1. **Coefficient round trip** (`test/jpeg/roundtrip.test.ts`). Decoding and re-encoding every base
    image without a transform preserves every coefficient and the geometry.
 
@@ -267,12 +266,12 @@ the format-specific suites, and `test/fixtures/` is the shared corpus that both 
 
 3. **Differential test against the reference implementation**
    (`test/jpeg/differential.test.ts`, skipped when `jpegtran`/`djpeg` are absent):
-   * for every **perfect** transform, the decoded result is **byte-identical** to `jpegtran`'s output —
+   - for every **perfect** transform, the decoded result is **byte-identical** to `jpegtran`'s output —
      the strongest available statement, against a completely independent implementation;
-   * for **imperfect** transforms the geometry matches `jpegtran`'s and a warning is emitted;
-   * the decoded pixels match a *literal pixel rotation* of the source with at most ±3 LSB, which is a
+   - for **imperfect** transforms the geometry matches `jpegtran`'s and a warning is emitted;
+   - the decoded pixels match a _literal pixel rotation_ of the source with at most ±3 LSB, which is a
      decoder's IDCT rounding (the same deviation `jpegtran` shows), not a transform error;
-   * **a progressive file decodes to the same coefficients as `jpegtran`'s sequential transcode**,
+   - **a progressive file decodes to the same coefficients as `jpegtran`'s sequential transcode**,
      which pins the progressive decoder exactly (and would have caught the table-redefinition bug).
 
 4. **Crops are verified twice over** (`test/jpeg/crop.test.ts` plus the differential suite). The unit
@@ -288,7 +287,7 @@ the format-specific suites, and `test/fixtures/` is the shared corpus that both 
    checks each base image's real frame (dimensions, sampling factors, progressive flag) and records it;
    the orientation fixtures are written from explicit byte arrays, so the tests never compare the
    implementation with itself. `test/jpeg/exif.test.ts` and `test/jpeg/file.test.ts` assert, among other things,
-   that patching rewrites *exactly* the ten bytes of the IFD entry and nothing else.
+   that patching rewrites _exactly_ the ten bytes of the IFD entry and nothing else.
 
 6. **AVIF metadata is verified three ways** (`test/avif/orientation.test.ts`). The hand-built fixtures
    describe the property list, the primary item and the `iloc` extent, and a file the writer produces
@@ -310,8 +309,8 @@ running the real executable: it asserts that the default output lands in `tmp/` 
 is byte-for-byte unchanged.
 
 The one design decision the CLI needed from the library is `--rotate <deg>`. "Rotate by N degrees" is
-not what `rotate` does — it rotates the image according to the tag — so the explicit angle is *counted
-from the way the image is displayed*: the stored tag is applied first and cleared afterwards. That
+not what `rotate` does — it rotates the image according to the tag — so the explicit angle is _counted
+from the way the image is displayed_: the stored tag is applied first and cleared afterwards. That
 makes two transforms in a row, which is why `composeTransforms` exists: the composed result is one
 primitive, so the CLI performs a single lossless pass (rotating twice would move the partial edge
 blocks twice and warn twice). When the tag and the angle cancel out, the file is copied rather than
@@ -320,14 +319,14 @@ re-encoded; when the source carries no tag, no tag is invented for it.
 Measured constraints that shaped the design (libjpeg-turbo `jpegtran` on the development machine,
 compared against a literal pixel rotation of a `djpeg` decode of the same file):
 
-| finding | evidence |
-| --- | --- |
-| coefficient-domain transforms are exact; decoded pixels differ only by IDCT rounding | 64×48 4:2:0: max 3 LSB; 4:4:4 `-rotate 180`: 0 differing bytes |
-| 4:2:2 does not block 90° rotation | `-rotate 90` swaps 2×1 sampling to 1×2 and stays coefficient-exact |
-| the real constraint is MCU alignment | with `-perfect`, `jpegtran` fails for 41×27, 17×9, 8×8 (4:2:0) and 3×2, but succeeds for 64×48 in 4:2:0/4:2:2/4:4:4 |
-| images smaller than one MCU are degenerate | 3×2 4:2:0 `-rotate 180` decodes identically to the input |
-| a crop is exact, not approximate | `-crop 20x20+5+3` on 64×48 gives `25x23+0+0`; our blocks equal `jpegtran`'s, and `djpeg -nosmooth` decodes the literal source rectangle (0 differing bytes) |
-| libjpeg-turbo blanks the edge iMCU of a cropped result | DC difference 0, no AC coefficients; reproduced block for block |
+| finding                                                                              | evidence                                                                                                                                                    |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| coefficient-domain transforms are exact; decoded pixels differ only by IDCT rounding | 64×48 4:2:0: max 3 LSB; 4:4:4 `-rotate 180`: 0 differing bytes                                                                                              |
+| 4:2:2 does not block 90° rotation                                                    | `-rotate 90` swaps 2×1 sampling to 1×2 and stays coefficient-exact                                                                                          |
+| the real constraint is MCU alignment                                                 | with `-perfect`, `jpegtran` fails for 41×27, 17×9, 8×8 (4:2:0) and 3×2, but succeeds for 64×48 in 4:2:0/4:2:2/4:4:4                                         |
+| images smaller than one MCU are degenerate                                           | 3×2 4:2:0 `-rotate 180` decodes identically to the input                                                                                                    |
+| a crop is exact, not approximate                                                     | `-crop 20x20+5+3` on 64×48 gives `25x23+0+0`; our blocks equal `jpegtran`'s, and `djpeg -nosmooth` decodes the literal source rectangle (0 differing bytes) |
+| libjpeg-turbo blanks the edge iMCU of a cropped result                               | DC difference 0, no AC coefficients; reproduced block for block                                                                                             |
 
 The perfect-transform predicate was additionally verified against `jpegtran` for 392 combinations of
 image size, sampling factor and transform (0 mismatches).
@@ -336,11 +335,11 @@ image size, sampling factor and transform (0 mismatches).
 
 ## 9. Out of scope, and roadmap
 
-Out of scope: non-JPEG formats, lossless *scale*, thumbnail regeneration, progressive
+Out of scope: non-JPEG formats, lossless _scale_, thumbnail regeneration, progressive
 **output**, arithmetic coding, 12-bit samples, and multi-image (MPO) files.
 
 Lossless **crop** is in scope and implemented as a block-grid selection in §6 ("Cropping"). Lossless
-*scale* is not: resampling a JPEG without generation loss would need coefficient-domain filtering, which
+_scale_ is not: resampling a JPEG without generation loss would need coefficient-domain filtering, which
 is a different algorithm, not a subset of the transform. The rest of the list stands for the same reason
 as before: the package rearranges whole coefficients, it does not re-encode pixels.
 
@@ -359,7 +358,7 @@ Planned next:
    `irot`/`imir` as the source of truth and normalises that tag to 1 (`avifImageExtractExifOrientationToIrotImir`),
    so the property path (§12) already covers the files in the wild; reading the Exif item as a fallback
    is a refinement, not a gap that changes behaviour.
-2. **Lossless *pixel* rotation for AVIF**, built on the same decode → transform → encode
+2. **Lossless _pixel_ rotation for AVIF**, built on the same decode → transform → encode
    skeleton. The codec front end is format specific, the transform layer is not: an AVIF is an AV1 still
    image, whose coefficient domain is an integer transform (`Txfm`), so a rotation is again a coefficient
    and block-grid rearrangement, with the same "perfect transform" question about block alignment instead
@@ -377,8 +376,8 @@ the tag were absent, so a package whose promise is "rotate losslessly" would be 
 nothing reads back. WebP is therefore treated like any other unsupported format: `E_UNSUPPORTED_FORMAT`
 at the file level, and `autoRotateBuffer` refuses it.
 
-AVIF is the opposite case, which is why it *is* supported: `irot`/`imir` is defined by the specification
-*and* implemented by renderers (verified against Chromium). The TIFF code a WebP layer would have reused
+AVIF is the opposite case, which is why it _is_ supported: `irot`/`imir` is defined by the specification
+_and_ implemented by renderers (verified against Chromium). The TIFF code a WebP layer would have reused
 (`src/exif.ts`) stays regardless, because JPEG and AVIF use it too.
 
 ---
@@ -403,20 +402,20 @@ The splice is where the care is needed, because re-encoding changes the length (
 comes out a slightly different size, since the encoder writes standard Annex K Huffman tables rather
 than the source's) and the block is a flat structure whose interior offsets are absolute.
 
-* `0x0202` is rewritten in place — it stays a `SHORT`/`LONG` at the same offset, so the file does not
+- `0x0202` is rewritten in place — it stays a `SHORT`/`LONG` at the same offset, so the file does not
   move for the common case.
-* Everything that sits **behind** the thumbnail shifts by `delta = newLength - oldLength`. That means
+- Everything that sits **behind** the thumbnail shifts by `delta = newLength - oldLength`. That means
   every 4-byte offset field in the block whose target is at or behind the thumbnail. `walkIfd` collects
   them (`TIFF type 4`, and the TIFF 4-byte "value fits inline" rule), each is rewritten at
   `position + (position >= thumbnailStart ? delta : 0)`, and `0x0201` itself is never touched (the
   thumbnail does not move, it only grows).
-* The usual layout — `Make`, `Model`, `DateTime`, … in IFD0, thumbnail last — has nothing behind the
+- The usual layout — `Make`, `Model`, `DateTime`, … in IFD0, thumbnail last — has nothing behind the
   thumbnail, so the walk is skipped entirely when the thumbnail ends exactly at the end of the block.
-  The fixture `exif-thumbnail-shifted-06.jpg` places `Make` *behind* the thumbnail precisely so the
+  The fixture `exif-thumbnail-shifted-06.jpg` places `Make` _behind_ the thumbnail precisely so the
   fixup path is exercised, and the test asserts the offset moved by exactly the change in length.
-* Structures the walker cannot interpret are refused, not guessed at: a `SubIFDs` tag (`0x014A`) or any
+- Structures the walker cannot interpret are refused, not guessed at: a `SubIFDs` tag (`0x014A`) or any
   pointer whose type/count combination is not a plain 4-byte offset raises `E_INVALID_EXIF`. A
-  MakerNote that stores absolute TIFF offsets *inside its own blob* is the known blind spot: those
+  MakerNote that stores absolute TIFF offsets _inside its own blob_ is the known blind spot: those
   offsets are opaque, so a MakerNote that sits behind the thumbnail would keep stale offsets. Cameras
   normally place it in IFD0, i.e. in front of the thumbnail, where nothing moves.
 
@@ -430,7 +429,7 @@ for one about the main image. `thumbnailRotated` reports whether anything happen
 
 A **crop** never touches the thumbnail: cropping it would mean downscaling it, and a scale is the one
 thing this package does not do losslessly. The block is therefore carried over unchanged and a warning
-says that the thumbnail still shows the uncropped image. (Rotating the thumbnail *and* cropping the main
+says that the thumbnail still shows the uncropped image. (Rotating the thumbnail _and_ cropping the main
 image is fine - the thumbnail is rotated, then left at its own size.)
 
 Verification: `test/jpeg/thumbnail.test.ts` reads the fixtures with its **own** TIFF/IFD walker (it follows
@@ -469,20 +468,20 @@ rebuild), and `src/avif/orientation.ts` the property layer.
 
 Both properties are one byte (ISO/IEC 23008-12, MIAF):
 
-* `irot` — the counter-clockwise rotation in 90° steps sits in the low two bits (0..3); the upper bits
+- `irot` — the counter-clockwise rotation in 90° steps sits in the low two bits (0..3); the upper bits
   are reserved.
-* `imir` — the mirror axis sits in the least significant bit: `0` = top-to-bottom, `1` = left-to-right,
-  applied *after* the rotation.
+- `imir` — the mirror axis sits in the least significant bit: `0` = top-to-bottom, `1` = left-to-right,
+  applied _after_ the rotation.
 
 The eight Exif orientations map onto combinations of the two; `src/avif/orientation.ts` carries the
 tables, derived empirically from `avifenc` output and Chromium rendering:
 
 | angle (irot) | no mirror | `imir` axis 0 | `imir` axis 1 |
-| --- | --- | --- | --- |
-| 0 | 1 | 4 | 2 |
-| 1 | 8 | 5 | 7 |
-| 2 | 3 | 2 | 4 |
-| 3 | 6 | 7 | 5 |
+| ------------ | --------- | ------------- | ------------- |
+| 0            | 1         | 4             | 2             |
+| 1            | 8         | 5             | 7             |
+| 2            | 3         | 2             | 4             |
+| 3            | 6         | 7             | 5             |
 
 Reading: `avifLayout` walks the boxes down to `ipco`/`ipma` and reads `pitm` for the primary id;
 `propertyIndexOfType` finds the first `irot`/`imir`; `isAssociated` checks the primary item's `ipma`
@@ -540,7 +539,7 @@ fail first on the missing `meta`.
 Real files vary, so the reader accepts what the spec allows: `pitm` decides the primary item (1 when the
 box is absent), `ipma` may use 16-bit or wide (15-bit) associations and a version-1 32-bit item id, the
 properties may sit in `ipco` in any order, and both 32-bit and 64-bit box sizes are understood. What is
-*not* read yet is an orientation stored in an embedded Exif item; libavif treats `irot`/`imir` as the
+_not_ read yet is an orientation stored in an embedded Exif item; libavif treats `irot`/`imir` as the
 source of truth and normalises that tag to 1, so the property path covers the files in the wild (see the
 roadmap).
 
@@ -548,7 +547,7 @@ roadmap).
 
 Three independent angles, in `test/avif/orientation.test.ts`:
 
-* The hand-built fixtures in `test/fixtures/avif/` are assembled by `scripts/make-fixtures.mjs` from
+- The hand-built fixtures in `test/fixtures/avif/` are assembled by `scripts/make-fixtures.mjs` from
   explicit byte arrays (the same independent-implementation rule as for JPEG). The manifest
   records the property list, the primary item, the `irot`/`imir` byte offsets and the `iloc` extent; the
   tests assert that the writer reproduces the hand-built files **byte for byte** for all eight
@@ -556,8 +555,8 @@ Three independent angles, in `test/avif/orientation.test.ts`:
   `iloc` flavours — version 1, version 2 (32-bit item id) and a base offset — because the writer rewrites
   the extents and each shape has to be parsed the way it was written; the extent staying correct is
   checked with an independent walker, not only by the writer reading its own output back.
-* `avifenc` is an independent writer oracle: for each orientation its `--irot`/`--imir` output must read
+- `avifenc` is an independent writer oracle: for each orientation its `--irot`/`--imir` output must read
   back to the matching value, and the writer must reproduce libavif's output byte for byte.
-* `avifdec` is a reader oracle: a file the writer touched must decode to the literal pixel rotation of
+- `avifdec` is a reader oracle: a file the writer touched must decode to the literal pixel rotation of
   the original (compared with ImageMagick `-rotate`, 0 differing pixels). The external tests skip
   themselves when the tools are missing.
