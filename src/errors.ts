@@ -35,7 +35,15 @@ export class OrientError extends Error {
   }
 
   static is(error: unknown): error is OrientError {
-    return error instanceof OrientError;
+    // Also recognise an OrientError from a duplicated copy of this module (src vs. dist): such an
+    // error is not an `instanceof` the class loaded here, but it is still this package's error.
+    return (
+      error instanceof OrientError ||
+      (typeof error === "object" &&
+        error !== null &&
+        (error as { name?: unknown }).name === "OrientError" &&
+        typeof (error as { code?: unknown }).code === "string")
+    );
   }
 }
 
