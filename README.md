@@ -4,7 +4,7 @@
 [![Coverage Status](https://img.shields.io/coveralls/github/SpotlightOn/lossless-rotate/main?logo=coveralls)](https://coveralls.io/github/SpotlightOn/lossless-rotate?branch=main)
 [![Socket](https://badge.socket.dev/npm/package/@chimok/lossless-rotate)](https://socket.dev/npm/package/@chimok/lossless-rotate)
 [![npm](https://img.shields.io/npm/v/@chimok/lossless-rotate)](https://www.npmjs.com/package/@chimok/lossless-rotate)
-[![Node](https://img.shields.io/badge/node-%E2%89%A524-brightgreen)](https://nodejs.org)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen)](https://nodejs.org)
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/SpotlightOn/lossless-rotate)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 

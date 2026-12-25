@@ -48,7 +48,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # An explicit version overrides .nvmrc: the matrix spans the minimum supported version
         # (`engines`) and the current one.
-        node: [24, 26]
+        node: [22, 24, 26]
 
     steps:
       - uses: actions/checkout@v7
