@@ -22,6 +22,7 @@
  * whole blocks are selected, nothing inside them changes (`cropPlane`).
  */
 
+import { OrientError } from "../errors.ts";
 import type { OrientationPrimitive } from "../orientation.ts";
 import type { ComponentCrop } from "./geometry.ts";
 
@@ -56,7 +57,17 @@ function signFor(primitive: OrientationPrimitive, u: number, v: number): number 
  * the grid the caller's destination frame describes (padding included), so the mapping is always
  * well defined.
  */
+function checkPlane(source: CoefficientPlane): void {
+  if (source.blocks.length !== source.widthInBlocks * source.heightInBlocks * BLOCK_SIZE) {
+    throw new OrientError(
+      "E_INVALID_VALUE",
+      `coefficient plane is ${source.widthInBlocks}x${source.heightInBlocks} blocks but holds ${source.blocks.length} coefficients`,
+    );
+  }
+}
+
 export function transformPlane(source: CoefficientPlane, primitive: OrientationPrimitive): CoefficientPlane {
+  checkPlane(source);
   if (primitive === "none") {
     return {
       blocks: Int16Array.from(source.blocks),
@@ -107,7 +118,7 @@ export function transformPlane(source: CoefficientPlane, primitive: OrientationP
           sourceRow = sourceHeight - 1 - column;
           break;
         default:
-          throw new Error(`unhandled primitive ${primitive}`);
+          throw new OrientError("E_INVALID_VALUE", `unhandled primitive ${primitive}`);
       }
 
       const sourceBase = (sourceRow * sourceWidth + sourceColumn) * BLOCK_SIZE;
@@ -155,7 +166,18 @@ function signForSwapped(primitive: OrientationPrimitive, u: number, v: number): 
  * plane; the source is left untouched.
  */
 export function cropPlane(source: CoefficientPlane, crop: ComponentCrop): CoefficientPlane {
+  checkPlane(source);
   const { blocks, widthInBlocks: width, heightInBlocks: height } = source;
+  if (
+    crop.blockOffsetX < 0 ||
+    crop.blockOffsetY < 0 ||
+    crop.widthInBlocks < 1 ||
+    crop.heightInBlocks < 1 ||
+    crop.blockOffsetX + crop.widthInBlocks > width ||
+    crop.blockOffsetY + crop.heightInBlocks > height
+  ) {
+    throw new OrientError("E_INVALID_VALUE", "crop region reaches past the coefficient plane");
+  }
   const sameGrid =
     crop.blockOffsetX === 0 &&
     crop.blockOffsetY === 0 &&

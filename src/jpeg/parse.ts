@@ -45,6 +45,8 @@ export interface Scan {
   huffmanTables: Map<string, HuffmanTableSpec>;
   /** Quantization tables as they are defined at this scan. */
   quantizationTables: Map<number, QuantizationTable>;
+  /** Restart interval in effect at this scan (a DRI between scans applies from the next scan on). */
+  restartInterval: number;
 }
 
 export interface PreservedSegment {
@@ -82,8 +84,13 @@ function findEntropyEnd(bytes: Uint8Array, start: number): number {
       continue;
     }
     const next = bytes[i + 1]!;
-    if (next === 0x00 || (next >= 0xd0 && next <= 0xd7) || next === 0xff) {
+    if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
       i += 2;
+      continue;
+    }
+    if (next === 0xff) {
+      // Fill byte: advance by one so the second 0xFF is re-examined as a possible marker start.
+      i++;
       continue;
     }
     return i;
@@ -123,8 +130,12 @@ function parseFrame(bytes: Uint8Array, segment: JpegSegment): Frame {
     const h = sampling >> 4;
     const v = sampling & 15;
     if (h < 1 || h > 4 || v < 1 || v > 4) fail(`invalid JPEG: sampling factors ${h}x${v} out of range`);
-    components.push({ id, h, v, quantTableId: bytes[base + 2]! });
+    const quantTableId = bytes[base + 2]!;
+    if (quantTableId > 15) fail(`invalid JPEG: quantization table id ${quantTableId} out of range`);
+    components.push({ id, h, v, quantTableId });
   }
+  const ids = new Set(components.map((c) => c.id));
+  if (ids.has(0) || ids.size !== components.length) fail("invalid JPEG: component ids must be unique and non-zero");
 
   const maxH = Math.max(...components.map((c) => c.h));
   const maxV = Math.max(...components.map((c) => c.v));
@@ -148,9 +159,9 @@ function parseQuantizationTables(bytes: Uint8Array, segment: JpegSegment, into: 
     const header = bytes[offset]!;
     const precision = header >> 4;
     const id = header & 15;
+    if (precision !== 0 && precision !== 1) fail(`invalid JPEG: unsupported quantization precision ${precision}`);
     const count = precision === 0 ? 64 : 128;
     if (offset + 1 + count > end) fail("invalid JPEG: truncated DQT segment");
-    if (precision !== 0 && precision !== 1) fail(`invalid JPEG: unsupported quantization precision ${precision}`);
     const values = new Uint16Array(64);
     for (let i = 0; i < 64; i++) {
       values[i] =
@@ -174,6 +185,15 @@ function parseHuffmanTables(bytes: Uint8Array, segment: JpegSegment, into: Map<s
     let symbolCount = 0;
     for (const count of counts) symbolCount += count;
     if (symbolCount > 256 || offset + 17 + symbolCount > end) fail("invalid JPEG: DHT symbol count out of range");
+    // The canonical code space must fit: at every length, the codes used so far plus this length's
+    // count may not exceed what the length offers (Kraft inequality). An oversubscribed table has
+    // unreachable codes and would silently mis-decode.
+    let code = 0;
+    for (let length = 1; length <= 16; length++) {
+      code += counts[length - 1]!;
+      if (code > 1 << length) fail(`invalid JPEG: oversubscribed Huffman table (class ${tableClass}, id ${id})`);
+      code <<= 1;
+    }
     into.set(huffmanKey(tableClass, id), {
       counts: Uint8Array.from(counts),
       symbols: Uint8Array.from(bytes.subarray(offset + 17, offset + 17 + symbolCount)),
@@ -185,7 +205,7 @@ function parseHuffmanTables(bytes: Uint8Array, segment: JpegSegment, into: Map<s
 function parseScanHeader(
   bytes: Uint8Array,
   segment: JpegSegment,
-): Omit<Scan, "dataStart" | "dataEnd" | "huffmanTables" | "quantizationTables"> {
+): Omit<Scan, "dataStart" | "dataEnd" | "huffmanTables" | "quantizationTables" | "restartInterval"> {
   const { payloadOffset } = segment;
   const componentCount = bytes[payloadOffset]!;
   if (componentCount < 1 || componentCount > 4) fail(`invalid JPEG: ${componentCount} components in a scan`);
@@ -196,8 +216,23 @@ function parseScanHeader(
     const base = payloadOffset + 1 + i * 2;
     components.push({ id: bytes[base]!, dcTableId: bytes[base + 1]! >> 4, acTableId: bytes[base + 1]! & 15 });
   }
+  if (new Set(components.map((c) => c.id)).size !== components.length) {
+    fail("invalid JPEG: a component appears twice in one scan");
+  }
   const tail = payloadOffset + 1 + 2 * componentCount;
-  return { components, ss: bytes[tail]!, se: bytes[tail + 1]!, ah: bytes[tail + 2]! >> 4, al: bytes[tail + 2]! & 15 };
+  const ss = bytes[tail]!;
+  const se = bytes[tail + 1]!;
+  const ah = bytes[tail + 2]! >> 4;
+  const al = bytes[tail + 2]! & 15;
+  // T.81 spectral selection and successive approximation for 8-bit samples: the band is inside
+  // 0..63 and bit positions stay within 0..13 with a refinement scan always refining above the bit
+  // it sends. Anything else is meaningless to the decoder: out-of-range band ends would index past
+  // the zigzag table, and Al up to 15 would wrap Int16. (A baseline scan legitimately has
+  // Ss = 0, Se = 63; the progressive-only Ss = 0 rule is enforced where the frame is known.)
+  if (se > 63 || ss > se) fail(`invalid JPEG: spectral selection ${ss}..${se} out of range`);
+  if (ah > 13 || al > 13) fail(`invalid JPEG: successive approximation bit positions Ah=${ah}, Al=${al} out of range`);
+  if (ah > 0 && al >= ah) fail(`invalid JPEG: refinement scan has Al=${al} not below Ah=${ah}`);
+  return { components, ss, se, ah, al };
 }
 
 /**
@@ -277,7 +312,20 @@ export function parseJpeg(bytes: Uint8Array): ParsedJpeg {
         });
         break;
       case MARKER.DQT:
-        parseQuantizationTables(bytes, segment, quantizationTables);
+        if (scans.length > 0) {
+          // A table (re)defined between scans would pair earlier coefficients with a table they
+          // were not quantized with. Identical redefinitions are harmless; changed ones are not.
+          const before = new Map(quantizationTables);
+          parseQuantizationTables(bytes, segment, quantizationTables);
+          for (const [id, table] of quantizationTables) {
+            const previous = before.get(id);
+            if (previous !== undefined && !table.values.every((value, i) => value === previous.values[i])) {
+              fail(`invalid JPEG: quantization table ${id} redefined between scans`);
+            }
+          }
+        } else {
+          parseQuantizationTables(bytes, segment, quantizationTables);
+        }
         break;
       case MARKER.DHT:
         parseHuffmanTables(bytes, segment, huffmanTables);
@@ -288,13 +336,26 @@ export function parseJpeg(bytes: Uint8Array): ParsedJpeg {
         if (marker === MARKER.SOF1) {
           throw new OrientError("E_UNSUPPORTED", "unsupported JPEG: extended sequential (SOF1) is not supported");
         }
+        if (frame !== undefined) fail("invalid JPEG: multiple SOF segments");
         frame = parseFrame(bytes, segment);
         break;
       case MARKER.DRI:
+        if (payloadLength < 2) fail("invalid JPEG: truncated DRI segment");
         restartInterval = readU16(payloadOffset);
         break;
       case MARKER.SOS: {
+        if (frame === undefined) fail("invalid JPEG: SOS before any SOF");
         const header = parseScanHeader(bytes, segment);
+        // T.81: a progressive AC scan carries exactly one component; interleaved multi-component
+        // scans are DC scans only. Treating an AC scan as interleaved would mis-map every block.
+        // A progressive DC scan has Ss = Se = 0; Ss = 0 with Se > 0 would run the AC decoder over
+        // the DC slot.
+        if (frame.progressive && header.ss === 0 && header.se !== 0) {
+          fail("invalid JPEG: progressive scan with Ss = 0 must have Se = 0");
+        }
+        if (frame.progressive && header.components.length > 1 && !(header.ss === 0 && header.se === 0)) {
+          fail("invalid JPEG: progressive AC scan with more than one component");
+        }
         const dataStart = payloadOffset + payloadLength;
         const dataEnd = findEntropyEnd(bytes, dataStart);
         scans.push({
@@ -304,6 +365,7 @@ export function parseJpeg(bytes: Uint8Array): ParsedJpeg {
           // Snapshot the tables in effect here: a progressive file may redefine them between scans.
           huffmanTables: new Map(huffmanTables),
           quantizationTables: new Map(quantizationTables),
+          restartInterval,
         });
         offset = dataEnd;
         continue;

@@ -82,9 +82,6 @@ export class BitReader {
   private accumulator = 0;
   private bitsLeft = 0;
 
-  /** True once a marker (other than a restart) was reached: the segment has no more data. */
-  markerFound = false;
-
   constructor(bytes: Uint8Array, start: number, end: number) {
     this.bytes = bytes;
     this.position = start;
@@ -95,10 +92,18 @@ export class BitReader {
     return this.position;
   }
 
-  /** Reads a single bit; returns 0 at the end of the segment. */
+  /**
+   * Reads a single bit.
+   *
+   * @throws OrientError E_INVALID_JPEG when the segment ends before the requested bit: a scan that
+   * still expects coefficients at that point is truncated, and inventing zero bits would silently
+   * fabricate coefficients.
+   */
   getBit(): number {
     if (this.bitsLeft === 0) {
-      if (!this.fill()) return 0;
+      if (!this.fill()) {
+        throw new OrientError("E_INVALID_JPEG", "invalid JPEG data: entropy-coded data ends prematurely");
+      }
     }
     this.bitsLeft--;
     return (this.accumulator >> this.bitsLeft) & 1;
@@ -145,18 +150,14 @@ export class BitReader {
 
   /** Loads the next data byte into the accumulator. Returns false at a marker or at the end. */
   private fill(): boolean {
-    if (this.position >= this.end) {
-      this.markerFound = true;
-      return false;
-    }
+    if (this.position >= this.end) return false;
     const byte = this.bytes[this.position]!;
     if (byte === 0xff) {
       const next = this.bytes[this.position + 1];
       if (next === 0x00) {
         this.position += 2;
       } else {
-        // A marker: the entropy segment ends here.
-        this.markerFound = true;
+        // A marker (or a lone trailing 0xFF): the entropy segment ends here.
         return false;
       }
     } else {
