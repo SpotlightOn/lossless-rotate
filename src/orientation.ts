@@ -12,14 +12,7 @@
 export type Rotation = 0 | 90 | 180 | 270;
 
 export type OrientationPrimitive =
-  | "none"
-  | "flipHorizontal"
-  | "flipVertical"
-  | "rotate180"
-  | "rotate90"
-  | "rotate270"
-  | "transpose"
-  | "transverse";
+  "none" | "flipHorizontal" | "flipVertical" | "rotate180" | "rotate90" | "rotate270" | "transpose" | "transverse";
 
 export interface OrientationTransform {
   orientation: number;

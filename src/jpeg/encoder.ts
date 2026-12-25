@@ -11,6 +11,7 @@
  * instead of with the coefficients they happen to hold; see `EncodableComponent.visibleSizeInBlocks`.
  */
 
+import { OrientError } from "../errors.ts";
 import type { FrameComponent } from "./geometry.ts";
 import { BitWriter, buildHuffmanEncoder, type HuffmanEncoder } from "./huffman.ts";
 import { magnitudeCategory, STANDARD_AC_TABLES, STANDARD_DC_TABLES, ZIGZAG_TO_NATURAL } from "./tables.ts";
@@ -60,6 +61,11 @@ function encodeBlock(
   const dc = block[base]!;
   const difference = dc - predictor;
   const category = magnitudeCategory(difference);
+  // A category the standard tables do not carry would encode as a no-op and corrupt the scan
+  // silently; refuse instead. Reachable only with coefficients no 8-bit encoder could produce.
+  if (dcTable.size[category] === 0) {
+    throw new OrientError("E_INVALID_JPEG", `invalid JPEG data: DC difference ${difference} has no Huffman code`);
+  }
   writer.putBits(dcTable.code[category]!, dcTable.size[category]!);
   if (category > 0) {
     writer.putBits(difference >= 0 ? difference : difference - 1 + (1 << category), category);
@@ -78,6 +84,9 @@ function encodeBlock(
     }
     const size = magnitudeCategory(value);
     const symbol = (run << 4) | size;
+    if (acTable.size[symbol] === 0) {
+      throw new OrientError("E_INVALID_JPEG", `invalid JPEG data: AC coefficient ${value} has no Huffman code`);
+    }
     writer.putBits(acTable.code[symbol]!, acTable.size[symbol]!);
     writer.putBits(value >= 0 ? value : value - 1 + (1 << size), size);
     run = 0;

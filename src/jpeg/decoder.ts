@@ -35,8 +35,25 @@ export interface ComponentCoefficients {
 
 const BLOCK_SIZE = 64;
 
+/**
+ * Bounds on the coefficient grids, so a forged SOF cannot force an allocation that the entropy
+ * data of the file could never describe. One block needs at least a DC code and an end-of-block
+ * code - two bits even with a pathologically small Huffman table - so the block count of a real
+ * file stays well below eight blocks per input byte; the absolute cap bounds the memory of a
+ * transform (which holds a second grid of the same size) for very large inputs.
+ */
+const MAX_BLOCKS_PER_INPUT_BYTE = 8;
+const MAX_BLOCKS = 1 << 24;
+const BLOCK_ALLOWANCE = 4096;
+
 function fail(message: string): never {
   throw new OrientError("E_INVALID_JPEG", message);
+}
+
+/** Stores into an Int16 grid must not wrap: a coefficient outside the range is broken data. */
+function checkInt16(value: number): number {
+  if (value < -32768 || value > 32767) fail(`invalid JPEG data: coefficient ${value} out of range`);
+  return value;
 }
 
 interface ScanState {
@@ -56,16 +73,18 @@ function decodeBaselineBlock(
   const dcCategory = decodeHuffmanSymbol(reader, dc);
   if (dcCategory > 11) fail(`invalid JPEG data: DC category ${dcCategory}`);
   predictor += reader.receiveExtend(dcCategory);
-  block[base] = predictor;
+  block[base] = checkInt16(predictor);
 
   let k = 1;
   while (k < BLOCK_SIZE) {
     const symbol = decodeHuffmanSymbol(reader, ac);
     const size = symbol & 15;
     const run = symbol >> 4;
+    if (size !== 0 && size > 10) fail(`invalid JPEG data: AC magnitude category ${size}`);
     if (size === 0) {
       if (run !== 15) break; // end of block
       k += 16; // ZRL: sixteen zero coefficients
+      if (k > BLOCK_SIZE) fail("invalid JPEG data: AC coefficient index out of range");
       continue;
     }
     k += run;
@@ -88,7 +107,7 @@ function decodeProgressiveDcFirst(
   const category = decodeHuffmanSymbol(reader, dc);
   if (category > 11) fail(`invalid JPEG data: DC category ${category}`);
   predictor += reader.receiveExtend(category);
-  block[base] = predictor << al;
+  block[base] = checkInt16(predictor << al);
   return predictor;
 }
 
@@ -129,6 +148,7 @@ function decodeProgressiveAcFirst(
     const symbol = decodeHuffmanSymbol(reader, ac);
     const size = symbol & 15;
     const run = symbol >> 4;
+    if (size !== 0 && size > 10) fail(`invalid JPEG data: AC magnitude category ${size}`);
     if (size === 0) {
       if (run !== 15) {
         // EOBn: `2^run + <run extra bits>` blocks are zero from here on, current block included.
@@ -137,11 +157,12 @@ function decodeProgressiveAcFirst(
         break;
       }
       k += 16; // ZRL: sixteen zero coefficients
+      if (k > scan.se + 1) fail("invalid JPEG data: AC coefficient index out of range");
       continue;
     }
     k += run;
     if (k > scan.se) fail("invalid JPEG data: AC coefficient index out of range");
-    block[base + ZIGZAG_TO_NATURAL[k]!] = reader.receiveExtend(size) << scan.al;
+    block[base + ZIGZAG_TO_NATURAL[k]!] = checkInt16(reader.receiveExtend(size) << scan.al);
     k++;
   }
 }
@@ -232,22 +253,53 @@ export function decodeCoefficients(parsed: ParsedJpeg): ComponentCoefficients[] 
   const geometry = frameGeometry(parsed.frame);
   const { frame } = geometry;
 
-  const coefficients: ComponentCoefficients[] = geometry.components.map((componentGeometry) => ({
-    component: componentGeometry.component,
-    strideInBlocks: componentGeometry.paddedWidthInBlocks,
-    widthInBlocks: componentGeometry.widthInBlocks,
-    heightInBlocks: componentGeometry.heightInBlocks,
-    paddedWidthInBlocks: componentGeometry.paddedWidthInBlocks,
-    paddedHeightInBlocks: componentGeometry.paddedHeightInBlocks,
-    blocksPerMcuX: componentGeometry.component.h,
-    blocksPerMcuY: componentGeometry.component.v,
-    blocks: new Int16Array(componentGeometry.paddedWidthInBlocks * componentGeometry.paddedHeightInBlocks * BLOCK_SIZE),
-  }));
+  let totalBlocks = 0;
+  for (const componentGeometry of geometry.components) {
+    totalBlocks += componentGeometry.paddedWidthInBlocks * componentGeometry.paddedHeightInBlocks;
+  }
+  if (totalBlocks > MAX_BLOCKS || totalBlocks > parsed.bytes.length * MAX_BLOCKS_PER_INPUT_BYTE + BLOCK_ALLOWANCE) {
+    fail(
+      `invalid JPEG: dimensions ${frame.width}x${frame.height} need ${totalBlocks} blocks, ` +
+        `which the ${parsed.bytes.length}-byte file cannot describe`,
+    );
+  }
+
+  let coefficients: ComponentCoefficients[];
+  try {
+    coefficients = geometry.components.map((componentGeometry) => ({
+      component: componentGeometry.component,
+      strideInBlocks: componentGeometry.paddedWidthInBlocks,
+      widthInBlocks: componentGeometry.widthInBlocks,
+      heightInBlocks: componentGeometry.heightInBlocks,
+      paddedWidthInBlocks: componentGeometry.paddedWidthInBlocks,
+      paddedHeightInBlocks: componentGeometry.paddedHeightInBlocks,
+      blocksPerMcuX: componentGeometry.component.h,
+      blocksPerMcuY: componentGeometry.component.v,
+      blocks: new Int16Array(
+        componentGeometry.paddedWidthInBlocks * componentGeometry.paddedHeightInBlocks * BLOCK_SIZE,
+      ),
+    }));
+  } catch (cause) {
+    throw new OrientError("E_INVALID_JPEG", "invalid JPEG: coefficient grid is too large to allocate", { cause });
+  }
 
   const byId = new Map<number, ComponentCoefficients>();
   for (const component of coefficients) byId.set(component.component.id, component);
 
+  // What a progressive file must contain to describe a whole image: a DC first scan per component
+  // and first AC scans whose bands together cover 1..63. Blocks start zeroed, so without this
+  // check a file with only a DC scan would "decode" to zero AC coefficients instead of failing.
+  const coverage = new Map<number, { dc: boolean; bands: [number, number][] }>();
+  for (const component of coefficients) coverage.set(component.component.id, { dc: false, bands: [] });
+
   for (const scan of parsed.scans) {
+    if (frame.progressive && scan.ah === 0) {
+      for (const scanComponent of scan.components) {
+        const entry = coverage.get(scanComponent.id)!;
+        if (scan.ss === 0 && scan.se === 0) entry.dc = true;
+        else entry.bands.push([scan.ss, scan.se]);
+      }
+    }
     // A scan only needs the tables it actually uses: a progressive DC scan (Ss = Se = 0) has no AC
     // coefficients, and files often do not define an AC table before it.
     const needsDc = scan.ss === 0;
@@ -279,7 +331,7 @@ export function decodeCoefficients(parsed: ParsedJpeg): ComponentCoefficients[] 
     const mcuColumns = interleaved ? geometry.mcuColumns : scanComponents[0]!.target.widthInBlocks;
     const mcuRows = interleaved ? geometry.mcuRows : scanComponents[0]!.target.heightInBlocks;
     // A non-interleaved scan covers only the real block grid; the padding blocks stay zero.
-    const restartInterval = parsed.restartInterval;
+    const restartInterval = scan.restartInterval;
 
     let restartCounter = 0;
     let restartIndex = 0;
@@ -340,6 +392,21 @@ export function decodeCoefficients(parsed: ParsedJpeg): ComponentCoefficients[] 
             }
           }
         }
+      }
+    }
+  }
+
+  if (frame.progressive) {
+    for (const component of frame.components) {
+      const entry = coverage.get(component.id)!;
+      if (!entry.dc) fail(`invalid JPEG: progressive scan data has no DC scan for component ${component.id}`);
+      let covered = 0;
+      for (const [from, to] of entry.bands.toSorted((a, b) => a[0] - b[0])) {
+        if (from > covered + 1) break;
+        covered = Math.max(covered, to);
+      }
+      if (covered < 63) {
+        fail(`invalid JPEG: progressive scan data for component ${component.id} covers AC 1..${covered} only`);
       }
     }
   }

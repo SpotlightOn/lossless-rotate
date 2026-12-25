@@ -166,10 +166,23 @@ export function childrenOf(buffer: Uint8Array, box: IsoBox): IsoBox[] {
 
 /** Builds a box header (8 or 16 bytes) for a body of the given size. */
 export function buildBoxHeader(type: string, bodyLength: number): Buffer {
-  const header = Buffer.alloc(8);
-  header.writeUInt32BE(bodyLength + 8, 0);
+  if (bodyLength + 8 <= 0xffffffff) {
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(bodyLength + 8, 0);
+    header.write(type, 4, "latin1");
+    return header;
+  }
+  // The 32-bit size field cannot hold it: use the 64-bit largesize form (size == 1).
+  const header = Buffer.alloc(16);
+  header.writeUInt32BE(1, 0);
   header.write(type, 4, "latin1");
+  header.writeBigUInt64BE(BigInt(bodyLength + 16), 8);
   return header;
+}
+
+/** Header size `buildBoxHeader` would emit for a body of the given size. */
+export function boxHeaderSize(bodyLength: number): number {
+  return bodyLength + 8 <= 0xffffffff ? 8 : 16;
 }
 
 /**

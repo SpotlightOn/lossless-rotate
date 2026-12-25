@@ -1,6 +1,6 @@
 {
   "name": "@chimok/lossless-rotate",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "publishConfig": {
     "access": "public"
   },
@@ -20,7 +20,7 @@
   "license": "MIT",
   "type": "module",
   "engines": {
-    "node": ">= 24.0.0"
+    "node": ">= 22.0.0"
   },
   "packageManager": "pnpm@12.11.2",
   "sideEffects": false,
@@ -86,8 +86,8 @@
     "prepublishOnly": "npm run typecheck && npm run lint && npm test && npm run build && npm run verify:package"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@types/node": "^26.6.11",
-    "typescript": "^7.0.2"
+    "@biomejs/biome": "^2.6.12",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
   }
 }

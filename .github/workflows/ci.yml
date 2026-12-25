@@ -48,7 +48,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
         # An explicit version overrides .nvmrc: the matrix spans the minimum supported version
         # (`engines`) and the current one.
-        node: [24, 26]
+        node: [22, 24, 26]
 
     steps:
       - uses: actions/checkout@v7
@@ -91,23 +91,13 @@ jobs:
       - name: Install codec tools
         run: sudo apt-get update && sudo apt-get install -y libjpeg-turbo-progs
 
-      # Fails below the thresholds in the script, and refreshes .github/badges/coverage.svg on the
-      # way. The badge is a committed file (no badge service), so it is only written, not pushed.
+      # Fails below the thresholds in the script and writes coverage/lcov.info.
       - name: Coverage
         run: node scripts/coverage.mjs --summary "$GITHUB_STEP_SUMMARY"
 
-      # The badge only stays honest if someone regenerates it. A warning rather than a failure:
-      # adding tests must not turn the pipeline red.
-      - name: Check the badge is up to date
-        run: |
-          if ! git diff --quiet -- .github/badges/coverage.svg; then
-            echo "::warning::.github/badges/coverage.svg is stale - run 'pnpm run coverage' and commit the result"
-          fi
-
-      - name: Upload the lcov report
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: Upload coverage to Coveralls
+        uses: coverallsapp/github-action@v2
         with:
-          name: coverage-lcov
-          path: coverage/lcov.info
-          if-no-files-found: ignore
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: coverage/lcov.info
+          format: lcov

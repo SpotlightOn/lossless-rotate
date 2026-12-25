@@ -186,11 +186,31 @@ test("a value field that is wider than one byte is rejected on read but repairab
     "E_INVALID_EXIF",
   );
   assert.equal(locateOrientation(tampered, { strictValue: false })?.valueValid, false);
-  assert.equal(locateOrientation(tampered, { strictValue: false })?.value, 6, "the low byte is still reported");
+  assert.equal(locateOrientation(tampered, { strictValue: false })?.value, 262, "the decoded SHORT value is reported");
 
   const repaired = Buffer.from(tampered);
   patchOrientation(repaired, 8);
   assert.equal(readOrientation(repaired), 8);
+});
+
+test("a big-endian LONG orientation value is decoded by type, not by low byte", () => {
+  const original = bytesOf("exif-mm-06-tag.jpg");
+  const tampered = Buffer.from(original);
+  const location = locateOrientation(tampered);
+  assert.ok(location);
+  // Rewrite the entry as LONG/count 1 with value 6. The old decoder read only the low byte and
+  // would see 0 for a big-endian LONG.
+  tampered[location.entryOffset + 2] = 0;
+  tampered[location.entryOffset + 3] = 4; // type LONG
+  tampered[location.entryOffset + 4] = 0;
+  tampered[location.entryOffset + 5] = 0;
+  tampered[location.entryOffset + 6] = 0;
+  tampered[location.entryOffset + 7] = 1; // count 1
+  tampered[location.valueOffset] = 0;
+  tampered[location.valueOffset + 1] = 0;
+  tampered[location.valueOffset + 2] = 0;
+  tampered[location.valueOffset + 3] = 6;
+  assert.equal(readOrientation(tampered), 6);
 });
 
 test("accepts any Uint8Array view, not just Buffer", () => {

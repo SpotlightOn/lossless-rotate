@@ -12,7 +12,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-
+import { avifLayout } from "../../src/avif/item.ts";
 import { readAvifOrientation, setAvifOrientation, writeAvifOrientation } from "../../src/avif/orientation.ts";
 import { readOrientationFromFile } from "../../src/file.ts";
 import { bytesOf, differingOffsets, errorCodeOf, errorCodeOfAsync, pathOf } from "../core/helpers.ts";
@@ -74,6 +74,18 @@ test("the transform property belongs to the primary item", () => {
   assert.equal(readAvifOrientation(bytesOf("avif/irot-unassociated.avif")), 0);
   // `pitm` decides which item is primary, not the position inside `ipma`.
   assert.equal(readAvifOrientation(bytesOf("avif/primary-2.avif")), 6);
+});
+
+test("writing does not reuse a transform property that belongs to another item", () => {
+  const source = bytesOf("avif/irot-unassociated.avif");
+  const written = setAvifOrientation(source, 3);
+  assert.equal(readAvifOrientation(written), 3);
+  // The original item-2-only irot (angle 3, body byte 3) must remain untouched.
+  assert.deepEqual(propertiesOf(written), ["ispe", "av1C", "irot", "irot"]);
+  const layout = avifLayout(source);
+  const sourceIrot = layout.properties[2]!;
+  const out = avifLayout(written);
+  assert.equal(written[out.properties[2]!.bodyOffset], source[sourceIrot.bodyOffset]);
 });
 
 test("rejects every malformed AVIF fixture with the documented error code", async () => {

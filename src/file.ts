@@ -15,8 +15,10 @@
  * is no ten-byte patch path for AVIF. The image data is copied byte for byte.
  */
 
+import { randomUUID } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
-import { open } from "node:fs/promises";
+import { chmod, open, rename, stat, unlink } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { isAvif } from "./avif/container.ts";
 import { assertStillImageAvif, readAvifOrientation, writeAvifOrientation } from "./avif/orientation.ts";
 import { cantOpenCause, OrientError } from "./errors.ts";
@@ -30,6 +32,13 @@ const INITIAL_WINDOW = 64 * 1024;
 
 /** Guard against pathological files that declare an endless segment. */
 const MAX_WINDOW = 4 * 1024 * 1024;
+
+/**
+ * Largest `meta` box the read path loads into memory. A still-image AVIF carries its property set
+ * there - kilobytes, not megabytes - so a multi-gigabyte claim is a forged box size trying to force
+ * a huge allocation. The write path is unaffected: it always holds the whole (real) file.
+ */
+const MAX_META_BYTES = 128 * 1024 * 1024;
 
 /** True when the first two bytes are a JPEG SOI marker, the cheapest way to tell the formats apart. */
 function isJpeg(buffer: Uint8Array): boolean {
@@ -47,10 +56,60 @@ function unsupportedFormat(): OrientError {
   );
 }
 
+/**
+ * Fills `buffer` from `position` until it is full or the file ends. A single `handle.read` may
+ * legally return fewer bytes than asked for (interrupted or short reads on some filesystems), so
+ * callers must not mistake a short read for the end of the data.
+ */
+async function readExact(handle: FileHandle, buffer: Buffer, position: number): Promise<number> {
+  let total = 0;
+  while (total < buffer.length) {
+    const { bytesRead } = await handle.read(buffer, total, buffer.length - total, position + total);
+    if (bytesRead === 0) break;
+    total += bytesRead;
+  }
+  return total;
+}
+
 async function readWindow(handle: FileHandle, size: number, window: number): Promise<Buffer> {
   const buffer = Buffer.alloc(Math.min(size, window));
-  const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+  const bytesRead = await readExact(handle, buffer, 0);
   return buffer.subarray(0, bytesRead);
+}
+
+/** Writes all of `bytes` at `position`, looping over short writes. */
+async function writeAll(handle: FileHandle, bytes: Buffer, position: number): Promise<void> {
+  let written = 0;
+  while (written < bytes.length) {
+    const { bytesWritten } = await handle.write(bytes, written, bytes.length - written, position + written);
+    if (bytesWritten === 0) throw new Error("short write: no progress writing to file");
+    written += bytesWritten;
+  }
+}
+
+/**
+ * Writes `bytes` to `path` atomically: a temp file in the same directory is fully written and
+ * synced, then renamed over the destination. A crash or error mid-write leaves the previous file
+ * (or no file) rather than a torn one. An existing destination keeps its permission bits.
+ */
+export async function writeFileAtomic(path: string, bytes: Buffer): Promise<void> {
+  const temp = join(dirname(path), `.${basename(path)}.tmp-${randomUUID()}`);
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(temp, "wx");
+    await writeAll(handle, bytes, 0);
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    // Keep an existing destination's permission bits; best-effort only, the rename is what matters.
+    const existing = await stat(path).catch(() => undefined);
+    if (existing !== undefined) await chmod(temp, existing.mode & 0o7777).catch(() => undefined);
+    await rename(temp, path);
+  } catch (cause) {
+    await handle?.close().catch(() => undefined);
+    await unlink(temp).catch(() => undefined);
+    throw cantOpenCause(cause);
+  }
 }
 
 async function withHandle<T>(path: string, flags: string, run: (handle: FileHandle) => Promise<T>): Promise<T> {
@@ -60,25 +119,35 @@ async function withHandle<T>(path: string, flags: string, run: (handle: FileHand
   } catch (cause) {
     throw cantOpenCause(cause);
   }
+  let result: T | undefined;
+  let failure: unknown;
   try {
     // Windows opens a directory and reads zero bytes from it, so "this is not a file" has to be
     // checked explicitly; otherwise a directory would surface as E_UNSUPPORTED_FORMAT instead of
     // the E_CANT_OPEN the POSIX path produces (EISDIR).
     if (!(await handle.stat()).isFile()) throw cantOpenCause(new Error(`${path} is not a regular file`));
-    return await run(handle);
+    result = await run(handle);
   } catch (error) {
+    failure = error;
+  }
+  try {
+    await handle.close();
+  } catch (closeError) {
+    // A failing close must not mask the real result or error.
+    failure ??= closeError;
+  }
+  if (failure !== undefined) {
     // A read/write failure on an open file is E_CANT_OPEN, but never masks an error this package
     // raised itself.
-    if (OrientError.is(error)) throw error;
-    throw cantOpenCause(error);
-  } finally {
-    await handle.close();
+    if (OrientError.is(failure)) throw failure;
+    throw cantOpenCause(failure);
   }
+  return result!;
 }
 
 async function readAt(handle: FileHandle, position: number, length: number): Promise<Buffer> {
   const buffer = Buffer.alloc(length);
-  const { bytesRead } = await handle.read(buffer, 0, length, position);
+  const bytesRead = await readExact(handle, buffer, position);
   return buffer.subarray(0, bytesRead);
 }
 
@@ -104,7 +173,7 @@ async function readAvifOrientationFromHandle(handle: FileHandle, size: number): 
   let offset = 0;
   let metaEnd: number | null = null;
   while (offset + 8 <= size) {
-    const { bytesRead } = await handle.read(header, 0, 16, offset);
+    const bytesRead = await readExact(handle, header, offset);
     if (bytesRead < 8) break;
 
     let boxSize = header.readUInt32BE(0);
@@ -127,6 +196,7 @@ async function readAvifOrientationFromHandle(handle: FileHandle, size: number): 
   }
   if (offset !== size) throw invalidAvif(`${size - offset} trailing byte(s) after the last box`);
   if (metaEnd === null) throw invalidAvif("no meta box");
+  if (metaEnd > MAX_META_BYTES) throw invalidAvif(`the meta box declares ${metaEnd} bytes, too large to load`);
 
   // Everything up to the end of `meta`: the box tree of the head lines up exactly, so the in-memory
   // parser sees the same structure it would see for the whole file.
@@ -190,8 +260,22 @@ export interface WriteOrientationResult extends PatchResult {
  * E_INVALID_EXIF / E_INVALID_AVIF.
  */
 export async function writeOrientationToFile(path: string, value: number): Promise<WriteOrientationResult> {
-  return withHandle(path, "r+", async (handle) => {
-    const { size } = await handle.stat();
+  // Managed by hand instead of `withHandle`: the AVIF path replaces the file by rename, which has
+  // to happen after the source handle is closed.
+  let handle: FileHandle;
+  try {
+    handle = await open(path, "r+");
+  } catch (cause) {
+    throw cantOpenCause(cause);
+  }
+
+  let result: WriteOrientationResult | undefined;
+  let replacement: Buffer | undefined;
+  let failure: unknown;
+  try {
+    const fileStat = await handle.stat();
+    if (!fileStat.isFile()) throw cantOpenCause(new Error(`${path} is not a regular file`));
+    const { size } = fileStat;
     const head = await readWindow(handle, size, INITIAL_WINDOW);
 
     if (isJpeg(head)) {
@@ -200,26 +284,41 @@ export async function writeOrientationToFile(path: string, value: number): Promi
       for (;;) {
         const buffer = await readWindow(handle, size, window);
         try {
-          const result = patchOrientation(buffer, value);
-          await handle.write(buffer, result.writtenOffset, result.writtenLength, result.writtenOffset);
-          return { ...result, size };
+          const patched = patchOrientation(buffer, value);
+          const slice = buffer.subarray(patched.writtenOffset, patched.writtenOffset + patched.writtenLength);
+          await writeAll(handle, Buffer.from(slice), patched.writtenOffset);
+          result = { ...patched, size };
+          break;
         } catch (error) {
           const canWiden = buffer.length < size && window < size && window < MAX_WINDOW;
           if (!isPrematureEnd(error) || !canWiden) throw error;
           window = Math.min(window * 2, MAX_WINDOW);
         }
       }
-    }
-
-    if (isAvif(head)) {
+    } else if (isAvif(head)) {
       // AVIF: the property set is rebuilt and `meta` may change size, so the whole file is rewritten.
+      assertStillImageAvif(head);
       const bytes = await readAt(handle, 0, size);
-      const { bytes: updated, result } = writeAvifOrientation(bytes, value);
-      await handle.write(updated, 0, updated.length, 0);
-      await handle.truncate(updated.length);
-      return { ...result, size: updated.length };
+      if (bytes.length !== size) throw cantOpenCause(new Error("the file shrank while it was being read"));
+      const updated = writeAvifOrientation(bytes, value);
+      replacement = updated.bytes;
+      result = { ...updated.result, size: updated.bytes.length };
+    } else {
+      throw unsupportedFormat();
     }
+  } catch (error) {
+    failure = error;
+  }
 
-    throw unsupportedFormat();
-  });
+  try {
+    await handle.close();
+  } catch (closeError) {
+    failure ??= closeError;
+  }
+  if (failure !== undefined) {
+    if (OrientError.is(failure)) throw failure;
+    throw cantOpenCause(failure);
+  }
+  if (replacement !== undefined) await writeFileAtomic(path, replacement);
+  return result!;
 }

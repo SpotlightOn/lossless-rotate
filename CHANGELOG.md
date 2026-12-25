@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-25
+
+### Changed
+
+- Supported Node.js versions: `>=22` (CI: 22, 24, 26).
+- Hardened JPEG, Exif and AVIF parsing against malformed or truncated input.
+- File writes are atomic; reads reject short/inconsistent file data.
+- GitHub releases no longer attach tarball/entry-point assets or Sigstore attestations.
+
+### Fixed
+
+- Fixed AVIF `iloc` size-delta handling and transform-property reuse for the primary item.
+- Fixed Exif orientation decoding for LONG values and thumbnail length fix-up.
+
 ## [0.7.1] - 2026-12-07
 
 ### Added

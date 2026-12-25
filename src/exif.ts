@@ -42,11 +42,11 @@ export interface OrientationLocation {
   format: number;
   /** Number of values declared for the entry. Not validated. */
   count: number;
-  /** Orientation value as stored, decoded as a 16-bit number. */
+  /** Orientation value as stored, decoded per the entry's field type (SHORT or LONG). */
   value: number;
   /**
-   * False when the stored value would be rejected by a reader (does not fit into one byte, or is
-   * greater than 8). Such a file can still be repaired by writing a valid value.
+   * False when the stored value would be rejected by a reader (unexpected field type, no values,
+   * or a value outside 1..8). Such a file can still be repaired by writing a valid value.
    */
   valueValid: boolean;
   /** Number of entries in IFD0. */
@@ -163,28 +163,33 @@ export function locateOrientationInExifBlock(
   const entriesStart = ifd0Start + 2;
   for (let index = 0; index < tagCount; index++) {
     const entryOffset = entriesStart + index * 12;
-    // Truncated entry list: report "no orientation" instead of an error.
-    if (entryOffset + 12 > end) return null;
+    if (entryOffset + 12 > end) fail("E_INVALID_EXIF", "invalid Exif data: IFD0 entry list is truncated");
 
     if (u16(buffer, entryOffset, byteOrder) !== TAG_ORIENTATION) continue;
 
     const valueOffset = entryOffset + 8;
-    const lowByte = byteOrder === "big" ? buffer[valueOffset + 1]! : buffer[valueOffset]!;
-    const highByte = byteOrder === "big" ? buffer[valueOffset]! : buffer[valueOffset + 1]!;
-    const valueValid = highByte === 0 && lowByte <= 8;
+    const format = u16(buffer, entryOffset + 2, byteOrder);
+    const count = u32(buffer, entryOffset + 4, byteOrder);
+    // Decode per declared type: SHORT (3) and LONG (4) are both legal for this tag. Reading only
+    // the low byte would turn a big-endian LONG 6 into 0.
+    const value = format === 4 ? u32(buffer, valueOffset, byteOrder) : u16(buffer, valueOffset, byteOrder);
+    const valueValid = (format === 3 || format === 4) && count >= 1 && value >= 1 && value <= 8;
 
     if (strictValue && !valueValid) {
-      if (highByte !== 0) fail("E_INVALID_EXIF", "invalid Exif data: orientation value does not fit into one byte");
-      fail("E_INVALID_EXIF", `invalid Exif data: orientation value ${lowByte} is out of range`);
+      if (format !== 3 && format !== 4) {
+        fail("E_INVALID_EXIF", `invalid Exif data: orientation tag has unexpected field type ${format}`);
+      }
+      if (count === 0) fail("E_INVALID_EXIF", "invalid Exif data: orientation tag declares no values");
+      fail("E_INVALID_EXIF", `invalid Exif data: orientation value ${value} is out of range`);
     }
 
     return {
       byteOrder,
       entryOffset,
       valueOffset,
-      format: u16(buffer, entryOffset + 2, byteOrder),
-      count: u32(buffer, entryOffset + 4, byteOrder),
-      value: lowByte,
+      format,
+      count,
+      value,
       valueValid,
       tagCount,
     };
@@ -235,7 +240,7 @@ export function patchOrientation(buffer: Uint8Array, value: number): PatchResult
 
   const location = locateOrientation(buffer, { strictValue: false });
   if (location === null) {
-    fail("E_INVALID_EXIF", "invalid Exif data: no orientation tag to update (use insertOrientation to add one)");
+    fail("E_INVALID_EXIF", "invalid Exif data: no orientation tag to update");
   }
 
   return patchLocation(buffer, location, value);
@@ -306,7 +311,9 @@ function exifInsertionOffset(buffer: Uint8Array): number {
 
 /**
  * Returns a copy of `jpeg` with the orientation set: an existing Exif block is patched, otherwise a
- * minimal one is inserted behind SOI/JFIF.
+ * minimal one is inserted behind SOI/JFIF. An existing Exif block without an orientation tag is
+ * not patched (the tag cannot be added to its IFD0 without shifting offsets) and raises
+ * E_INVALID_EXIF via `patchOrientation`.
  */
 export function insertOrientation(jpeg: Uint8Array, value: number, options: { byteOrder?: ByteOrder } = {}): Buffer {
   assertWritableValue(value);
@@ -405,13 +412,16 @@ export function locateExifThumbnail(buffer: Uint8Array, tiffOffset: number, end:
     if (entriesEnd + 4 > end) fail("E_INVALID_EXIF", "invalid Exif data: an IFD runs past the Exif block");
 
     let offsetValueOffset = -1;
+    let offsetFormat = 0;
     let lengthValueOffset = -1;
     let lengthFormat = 0;
     for (let index = 0; index < tagCount; index++) {
       const entryOffset = ifdStart + 2 + index * 12;
       const tag = u16(buffer, entryOffset, byteOrder);
-      if (tag === TAG_JPEG_INTERCHANGE_FORMAT) offsetValueOffset = entryOffset + 8;
-      else if (tag === TAG_JPEG_INTERCHANGE_FORMAT_LENGTH) {
+      if (tag === TAG_JPEG_INTERCHANGE_FORMAT) {
+        offsetValueOffset = entryOffset + 8;
+        offsetFormat = u16(buffer, entryOffset + 2, byteOrder);
+      } else if (tag === TAG_JPEG_INTERCHANGE_FORMAT_LENGTH) {
         lengthValueOffset = entryOffset + 8;
         lengthFormat = u16(buffer, entryOffset + 2, byteOrder);
       }
@@ -421,13 +431,21 @@ export function locateExifThumbnail(buffer: Uint8Array, tiffOffset: number, end:
       if (lengthValueOffset < 0) {
         fail("E_INVALID_EXIF", "invalid Exif data: the thumbnail offset has no matching length tag 0x0202");
       }
+      if (offsetFormat !== 3 && offsetFormat !== 4) {
+        fail(
+          "E_INVALID_EXIF",
+          `invalid Exif data: unexpected TIFF field type ${offsetFormat} for the thumbnail offset`,
+        );
+      }
       if (lengthFormat !== 3 && lengthFormat !== 4) {
         fail(
           "E_INVALID_EXIF",
           `invalid Exif data: unexpected TIFF field type ${lengthFormat} for the thumbnail length`,
         );
       }
-      const relative = u32(buffer, offsetValueOffset, byteOrder);
+      // Read per declared type: a big-endian SHORT read as u32 would be shifted left by 16.
+      const relative =
+        offsetFormat === 3 ? u16(buffer, offsetValueOffset, byteOrder) : u32(buffer, offsetValueOffset, byteOrder);
       const dataOffset = tiffOffset + relative;
       const dataLength =
         lengthFormat === 3 ? u16(buffer, lengthValueOffset, byteOrder) : u32(buffer, lengthValueOffset, byteOrder);
@@ -480,54 +498,60 @@ function collectOffsetFields(block: Uint8Array, byteOrder: ByteOrder): OffsetFie
 function walkIfd(
   block: Uint8Array,
   byteOrder: ByteOrder,
-  ifd: number,
+  first: number,
   visited: Set<number>,
   fields: OffsetField[],
 ): void {
-  if (ifd === 0) return;
-  if (visited.has(ifd)) fail("E_INVALID_EXIF", "invalid Exif data: the IFD chain contains a loop");
-  visited.add(ifd);
+  // Iterative walk with an explicit stack: a block can chain thousands of IFDs behind each other,
+  // and a recursive walk would exhaust the call stack on such a (within the APP1 size limit) file.
+  const stack = [first];
+  while (stack.length > 0) {
+    const ifd = stack.pop()!;
+    if (ifd === 0) continue;
+    if (visited.has(ifd)) fail("E_INVALID_EXIF", "invalid Exif data: the IFD chain contains a loop");
+    visited.add(ifd);
 
-  if (ifd + 2 > block.length) fail("E_INVALID_EXIF", "invalid Exif data: an IFD starts past the Exif block");
-  const tagCount = u16(block, ifd, byteOrder);
-  const entriesEnd = ifd + 2 + tagCount * 12;
-  if (entriesEnd + 4 > block.length) fail("E_INVALID_EXIF", "invalid Exif data: an IFD runs past the Exif block");
+    if (ifd + 2 > block.length) fail("E_INVALID_EXIF", "invalid Exif data: an IFD starts past the Exif block");
+    const tagCount = u16(block, ifd, byteOrder);
+    const entriesEnd = ifd + 2 + tagCount * 12;
+    if (entriesEnd + 4 > block.length) fail("E_INVALID_EXIF", "invalid Exif data: an IFD runs past the Exif block");
 
-  for (let index = 0; index < tagCount; index++) {
-    const entryOffset = ifd + 2 + index * 12;
-    const tag = u16(block, entryOffset, byteOrder);
-    if (tag === TAG_JPEG_INTERCHANGE_FORMAT || tag === TAG_JPEG_INTERCHANGE_FORMAT_LENGTH) continue;
+    for (let index = 0; index < tagCount; index++) {
+      const entryOffset = ifd + 2 + index * 12;
+      const tag = u16(block, entryOffset, byteOrder);
+      if (tag === TAG_JPEG_INTERCHANGE_FORMAT || tag === TAG_JPEG_INTERCHANGE_FORMAT_LENGTH) continue;
 
-    const format = u16(block, entryOffset + 2, byteOrder);
-    const count = u32(block, entryOffset + 4, byteOrder);
-    const typeSize = TIFF_TYPE_SIZES[format];
-    if (typeSize === undefined) fail("E_INVALID_EXIF", `invalid Exif data: unknown TIFF field type ${format}`);
-    const size = typeSize * count;
-    const valueOffset = entryOffset + 8;
+      const format = u16(block, entryOffset + 2, byteOrder);
+      const count = u32(block, entryOffset + 4, byteOrder);
+      const typeSize = TIFF_TYPE_SIZES[format];
+      if (typeSize === undefined) fail("E_INVALID_EXIF", `invalid Exif data: unknown TIFF field type ${format}`);
+      const size = typeSize * count;
+      const valueOffset = entryOffset + 8;
 
-    if (isIfdPointerTag(tag)) {
-      if (format !== 4 || count !== 1) {
-        fail("E_INVALID_EXIF", `invalid Exif data: tag 0x${tag.toString(16)} is not a single LONG pointer`);
+      if (isIfdPointerTag(tag)) {
+        if (format !== 4 || count !== 1) {
+          fail("E_INVALID_EXIF", `invalid Exif data: tag 0x${tag.toString(16)} is not a single LONG pointer`);
+        }
+        const target = u32(block, valueOffset, byteOrder);
+        fields.push({ position: valueOffset, target });
+        stack.push(target);
+        continue;
       }
-      const target = u32(block, valueOffset, byteOrder);
-      fields.push({ position: valueOffset, target });
-      walkIfd(block, byteOrder, target, visited, fields);
-      continue;
+
+      if (tag === TAG_SUB_IFDS) {
+        fail("E_INVALID_EXIF", "invalid Exif data: SubIFDs cannot be fixed up when the thumbnail moves");
+      }
+
+      // A value that does not fit into the four value bytes is stored behind the IFDs, so the field
+      // itself holds an offset.
+      if (size > 4) fields.push({ position: valueOffset, target: u32(block, valueOffset, byteOrder) });
     }
 
-    if (tag === TAG_SUB_IFDS) {
-      fail("E_INVALID_EXIF", "invalid Exif data: SubIFDs cannot be fixed up when the thumbnail moves");
-    }
-
-    // A value that does not fit into the four value bytes is stored behind the IFDs, so the field
-    // itself holds an offset.
-    if (size > 4) fields.push({ position: valueOffset, target: u32(block, valueOffset, byteOrder) });
+    // The next-IFD pointer is the last four bytes of the IFD, and it is an offset as well.
+    const next = u32(block, entriesEnd, byteOrder);
+    fields.push({ position: entriesEnd, target: next });
+    stack.push(next);
   }
-
-  // The next-IFD pointer is the last four bytes of the IFD, and it is an offset as well.
-  const next = u32(block, entriesEnd, byteOrder);
-  fields.push({ position: entriesEnd, target: next });
-  walkIfd(block, byteOrder, next, visited, fields);
 }
 
 /**
@@ -558,13 +582,22 @@ export function replaceExifThumbnail(
     Buffer.from(block.subarray(start + thumbnail.dataLength)),
   ]);
 
+  // The length field itself sits in an IFD entry; written at its pre-splice offset it would land
+  // inside whatever followed the thumbnail when that entry sits behind the thumbnail bytes. Shift
+  // it by delta like every other field behind the thumbnail.
+  const lengthPosition = thumbnail.lengthValueOffset - tiffOffset;
+  const shiftedLengthPosition =
+    lengthPosition >= start + thumbnail.dataLength ? lengthPosition + delta : lengthPosition;
+  if (shiftedLengthPosition < 0 || shiftedLengthPosition + 4 > spliced.length) {
+    fail("E_INVALID_EXIF", "invalid Exif data: the thumbnail length field falls outside the Exif block");
+  }
   if (thumbnail.lengthFormat === 3) {
     if (data.length > 0xffff) {
       fail("E_INVALID_VALUE", `the thumbnail is too large for its SHORT length entry (${data.length} bytes)`);
     }
-    writeU16(spliced, thumbnail.lengthValueOffset - tiffOffset, data.length, byteOrder);
+    writeU16(spliced, shiftedLengthPosition, data.length, byteOrder);
   } else {
-    writeU32(spliced, thumbnail.lengthValueOffset - tiffOffset, data.length, byteOrder);
+    writeU32(spliced, shiftedLengthPosition, data.length, byteOrder);
   }
 
   if (delta !== 0 && thumbnail.dataOffset + thumbnail.dataLength !== end) {

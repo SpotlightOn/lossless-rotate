@@ -4,16 +4,18 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 env:
   FORCE_COLOR: 2
 
 permissions:
   contents: write # create the GitHub release
-  id-token: write # OIDC token for npm Trusted Publishing and Sigstore attestations
-  attestations: write # persist build-provenance attestations for the release assets
+  id-token: write # OIDC token for npm Trusted Publishing
   packages: write # publish the @spotlighton mirror to GitHub Packages
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -69,42 +71,24 @@ jobs:
             flag && /^## / { exit }
             flag { print }
           ' CHANGELOG.md > "$NOTES_FILE"
-          if [ -s "$NOTES_FILE" ]; then
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if [ -s "$NOTES_FILE" ]; then
+              gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES_FILE"
+            else
+              echo "Release $GITHUB_REF_NAME exists; no CHANGELOG section, leaving notes unchanged." >&2
+            fi
+          elif [ -s "$NOTES_FILE" ]; then
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file "$NOTES_FILE"
           else
             echo "No CHANGELOG section for v$VERSION - using generated notes." >&2
             gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes
           fi
 
-      # The npm tarball plus the entry points, so a release offers a plain download without
-      # requiring npm at all.
-      - name: Attach download assets
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          pnpm pack --pack-destination .
-          TARBALL="$(ls -1 *.tgz | head -n 1)"
-          gh release upload "$GITHUB_REF_NAME" "$TARBALL" \
-            dist/src/index.js dist/src/index.d.ts dist/bin/lossless-rotate.js \
-            --clobber
-
-      # Sigstore-signed SLSA build provenance for the uploaded assets, bound to this run through
-      # the runner's OIDC token. Consumers verify with: gh attestation verify <file>
-      - name: Attest the release assets
-        uses: actions/attest@v4
-        with:
-          subject-name: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
-          subject-path: |
-            *.tgz
-            dist/src/index.js
-            dist/src/index.d.ts
-            dist/bin/lossless-rotate.js
-
       # GitHub Packages forces the repository owner as scope while npmjs uses the npm account -
       # the namespaces differ, so the package goes out twice under its two canonical names:
       # @chimok to npmjs (via OIDC above) and @spotlighton here, authenticated only with the
       # short-lived runner token. The `name` rewrite lives in this step's checkout, nothing is
-      # committed, and the @chimok tarball and attestations above are untouched.
+      # committed, and the npmjs publish above is untouched.
       - name: Publish to GitHub Packages
         env:
           GH_TOKEN: ${{ github.token }}

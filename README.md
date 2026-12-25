@@ -1,10 +1,11 @@
 # @chimok/lossless-rotate
 
 [![CI](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml)
-[![Coverage](./.github/badges/coverage.svg)](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml)
+[![Coverage Status](https://img.shields.io/coveralls/github/SpotlightOn/lossless-rotate/main?logo=coveralls)](https://coveralls.io/github/SpotlightOn/lossless-rotate?branch=main)
 [![Socket](https://badge.socket.dev/npm/package/@chimok/lossless-rotate)](https://socket.dev/npm/package/@chimok/lossless-rotate)
 [![npm](https://img.shields.io/npm/v/@chimok/lossless-rotate)](https://www.npmjs.com/package/@chimok/lossless-rotate)
-[![Node](https://img.shields.io/badge/node-%E2%89%A524-brightgreen)](https://nodejs.org)
+[![Node](https://img.shields.io/badge/node-%E2%89%A522-brightgreen)](https://nodejs.org)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/SpotlightOn/lossless-rotate)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 Lossless rotate & crop for JPEGs — in the DCT domain, so **not a single pixel is re-encoded**.
@@ -376,7 +377,7 @@ offsets, and whether `meta` had to be rebuilt).
 ```sh
 pnpm build          # tsc -p tsconfig.build.json -> dist/
 pnpm test           # node --test  (131 tests)
-pnpm run coverage   # node --test under V8 coverage -> coverage/lcov.info + badge
+pnpm run coverage   # node --test under V8 coverage -> coverage/lcov.info
 pnpm run typecheck  # tsc --noEmit
 pnpm run lint       # biome check .
 pnpm run lint:fix   # biome check --write .   (formats and sorts imports)
@@ -388,9 +389,7 @@ format-specific suites, and `test/fixtures/` is the corpus both read.
 
 Linting and formatting use [Biome](https://biomejs.dev); the configuration is in `biome.json`.
 
-Coverage runs on Node's own test runner (`scripts/coverage.mjs`), so there is no coverage dependency and
-no badge service. It writes `coverage/lcov.info` and refreshes the committed badge in
-`.github/badges/coverage.svg`; CI warns when the badge is stale and fails below the script's thresholds.
+Coverage runs on Node's own test runner (`scripts/coverage.mjs`) and writes `coverage/lcov.info`. CI uploads it to Coveralls and fails below the script's thresholds.
 
 The published package is built with `pnpm run build` (`tsc -p tsconfig.build.json`) into `dist/`:
 JavaScript plus `.d.ts`, with the relative `.ts` import specifiers rewritten to `.js`. Shipping the
@@ -426,9 +425,8 @@ git push --follow-tags
 The workflow checks that the tag matches `package.json`, runs lint, type check and tests, publishes
 `@chimok/lossless-rotate` to npmjs via OIDC trusted publishing (no stored npm token; requires a
 Trusted Publisher for `release.yml` on the package, which also adds npm provenance) and creates a
-GitHub release from the matching `CHANGELOG.md` section. The release carries the tarball and the
-entry points as assets, signed with Sigstore build-provenance attestations
-(`gh attestation verify <file> --repo SpotlightOn/lossless-rotate`).
+GitHub release from the matching `CHANGELOG.md` section. The release has no attached assets; the
+package is available from npmjs and GitHub Packages.
 
 The scope is the npm account: npmjs only accepts `@chimok`, and GitHub Packages would only accept the
 repository owner's scope instead. The release workflow therefore mirrors the package: it publishes the
