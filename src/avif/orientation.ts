@@ -14,10 +14,9 @@ import {
   avifImageSize,
   avifLayout,
   buildIpma,
-  parseIpma,
+  type Ipma,
   propertyAt,
   propertyByte,
-  propertyIndexOfType,
   rebuildMeta,
 } from "./item.ts";
 
@@ -81,12 +80,39 @@ export interface AvifPatchResult extends PatchResult {
   rebuilt: boolean;
 }
 
-function isAssociated(layout: AvifLayout, index: number | null): boolean {
-  if (index === null) return false;
-  const prop = propertyAt(layout, index);
-  if (prop === null) return false;
+/** Index of the first property of `type` that applies to the primary item, or `null`. */
+function associatedPropertyIndex(layout: AvifLayout, type: string): number | null {
   const entry = layout.ipmaEntries.entries.find((e) => e.id === layout.primaryId);
-  return entry?.associations.some((a) => a.index === index) ?? false;
+  if (entry === undefined) return null;
+  for (const association of entry.associations) {
+    if (propertyAt(layout, association.index)?.type === type) return association.index;
+  }
+  return null;
+}
+
+/**
+ * Index of the first property of `type` that applies to the primary item and to no other item.
+ *
+ * Rewriting a shared property in place would silently change the other item's transform too, so a
+ * write may only reuse a property it solely owns; anything else gets a fresh property appended.
+ */
+function reusablePropertyIndex(layout: AvifLayout, type: string): number | null {
+  for (let index = 1; index <= layout.properties.length; index += 1) {
+    if (layout.properties[index - 1]!.type !== type) continue;
+    const owners = layout.ipmaEntries.entries.filter((e) => e.associations.some((a) => a.index === index));
+    if (owners.length === 1 && owners[0]!.id === layout.primaryId) return index;
+  }
+  return null;
+}
+
+/** Orientation of the primary item as described by this layout; 0 when it carries no transform. */
+function orientationOf(layout: AvifLayout, buffer: Uint8Array): number {
+  const irot = associatedPropertyIndex(layout, "irot");
+  const imir = associatedPropertyIndex(layout, "imir");
+  const angle = irot === null ? null : irotAngle(propertyByte(buffer, propertyAt(layout, irot)!));
+  const axis = imir === null ? null : imirAxis(propertyByte(buffer, propertyAt(layout, imir)!));
+  if (angle === null && axis === null) return 0;
+  return orientationFromTransforms(angle ?? 0, axis);
 }
 
 /**
@@ -110,15 +136,7 @@ export function readAvifOrientation(buffer: Uint8Array): number {
     throw new OrientError("E_UNSUPPORTED_FORMAT", "not an AVIF file: no ftyp box with an AVIF brand at the start");
   }
   assertStillImageAvif(buffer);
-  const layout = avifLayout(buffer);
-  const irot = propertyIndexOfType(layout, "irot");
-  const imir = propertyIndexOfType(layout, "imir");
-  const angle =
-    isAssociated(layout, irot) && irot !== null ? irotAngle(propertyByte(buffer, propertyAt(layout, irot)!)) : null;
-  const axis =
-    isAssociated(layout, imir) && imir !== null ? imirAxis(propertyByte(buffer, propertyAt(layout, imir)!)) : null;
-  if (angle === null && axis === null) return 0;
-  return orientationFromTransforms(angle ?? 0, axis);
+  return orientationOf(avifLayout(buffer), buffer);
 }
 
 interface PropertySlot {
@@ -158,17 +176,14 @@ function applyProperty(
  * @throws OrientError E_INVALID_VALUE / E_UNSUPPORTED_FORMAT / E_INVALID_AVIF.
  */
 export function writeAvifOrientation(buffer: Uint8Array, value: number): { bytes: Buffer; result: AvifPatchResult } {
-  if (!Number.isInteger(value) || value < 1 || value > 8) {
-    throw new OrientError("E_INVALID_VALUE", `orientation must be a whole number from 1 to 8, got ${value}`);
-  }
+  const desired = transformFromOrientation(value);
   if (!isAvif(buffer)) {
     throw new OrientError("E_UNSUPPORTED_FORMAT", "not an AVIF file: no ftyp box with an AVIF brand at the start");
   }
   assertStillImageAvif(buffer);
   const layout = avifLayout(buffer);
-  const previousOrientation = readAvifOrientation(buffer);
+  const previousOrientation = orientationOf(layout, buffer);
   const previousValue = previousOrientation === 0 ? null : previousOrientation;
-  const desired = transformFromOrientation(value);
 
   const properties: { type: string; body: Buffer }[] = layout.properties.map((box) => ({
     type: box.type,
@@ -184,11 +199,11 @@ export function writeAvifOrientation(buffer: Uint8Array, value: number): { bytes
   let irot: PropertySlot | null = null;
   let imir: PropertySlot | null = null;
   if (needsIrot) {
-    irot = applyProperty(properties, propertyIndexOfType(layout, "irot"), "irot", irotBody(desired.angle));
+    irot = applyProperty(properties, reusablePropertyIndex(layout, "irot"), "irot", irotBody(desired.angle));
     rebuilt = rebuilt || irot.added;
   }
   if (needsImir) {
-    imir = applyProperty(properties, propertyIndexOfType(layout, "imir"), "imir", imirBody(desired.axis!));
+    imir = applyProperty(properties, reusablePropertyIndex(layout, "imir"), "imir", imirBody(desired.axis!));
     rebuilt = rebuilt || imir.added;
   }
 
@@ -197,7 +212,14 @@ export function writeAvifOrientation(buffer: Uint8Array, value: number): { bytes
   );
   const ipcoBytes = Buffer.concat([buildBoxHeader("ipco", ipcoBody.length), ipcoBody]);
 
-  const ipma = parseIpma(buffer, layout.ipma);
+  const ipma: Ipma = {
+    version: layout.ipmaEntries.version,
+    flags: layout.ipmaEntries.flags,
+    entries: layout.ipmaEntries.entries.map((entry) => ({
+      id: entry.id,
+      associations: entry.associations.map((association) => ({ ...association })),
+    })),
+  };
   let entryFound = false;
   ipma.entries = ipma.entries.map((entry) => {
     if (entry.id !== layout.primaryId) return entry;
