@@ -5,6 +5,7 @@
 [![Socket](https://badge.socket.dev/npm/package/@chimok/lossless-rotate)](https://socket.dev/npm/package/@chimok/lossless-rotate)
 [![npm](https://img.shields.io/npm/v/@chimok/lossless-rotate)](https://www.npmjs.com/package/@chimok/lossless-rotate)
 [![Node](https://img.shields.io/badge/node-%E2%89%A524-brightgreen)](https://nodejs.org)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/SpotlightOn/lossless-rotate)
 [![License](https://img.shields.io/badge/license-MIT-blue)](./LICENSE)
 
 Lossless rotate & crop for JPEGs — in the DCT domain, so **not a single pixel is re-encoded**.
@@ -426,9 +427,8 @@ git push --follow-tags
 The workflow checks that the tag matches `package.json`, runs lint, type check and tests, publishes
 `@chimok/lossless-rotate` to npmjs via OIDC trusted publishing (no stored npm token; requires a
 Trusted Publisher for `release.yml` on the package, which also adds npm provenance) and creates a
-GitHub release from the matching `CHANGELOG.md` section. The release carries the tarball and the
-entry points as assets, signed with Sigstore build-provenance attestations
-(`gh attestation verify <file> --repo SpotlightOn/lossless-rotate`).
+GitHub release from the matching `CHANGELOG.md` section. The release has no attached assets; the
+package is available from npmjs and GitHub Packages.
 
 The scope is the npm account: npmjs only accepts `@chimok`, and GitHub Packages would only accept the
 repository owner's scope instead. The release workflow therefore mirrors the package: it publishes the
