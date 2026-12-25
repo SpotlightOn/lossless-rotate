@@ -12,8 +12,11 @@
  */
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
-import { cropBuffer } from "../../src/crop.ts";
+
+import { crop, cropBuffer } from "../../src/crop.ts";
 import { transformJpeg } from "../../src/jpeg/codec.ts";
 import { type ComponentCoefficients, decodeCoefficients } from "../../src/jpeg/decoder.ts";
 import {
@@ -24,7 +27,7 @@ import {
   frameGeometry,
 } from "../../src/jpeg/geometry.ts";
 import { parseJpeg } from "../../src/jpeg/parse.ts";
-import { bytesOf, errorCodeOf } from "../core/helpers.ts";
+import { bytesOf, errorCodeOf, pathOf, scratch } from "../core/helpers.ts";
 
 const BLOCK_SIZE = 64;
 
@@ -339,4 +342,20 @@ test("AVIF is refused with an explanation instead of a JPEG error", () => {
     errorCodeOf(() => cropBuffer(bytesOf("lenna.avif"), { x: 0, y: 0, width: 8, height: 8 })),
     "E_UNSUPPORTED",
   );
+});
+
+test("crop() writes a file and can return bytes without writing", async (t) => {
+  const region = { x: 0, y: 0, width: 32, height: 32 };
+  const source = pathOf("base/pattern-64x48-420.jpg");
+  const bufferResult = cropBuffer(bytesOf("base/pattern-64x48-420.jpg"), region);
+
+  const dir = scratch(t);
+  const destination = join(dir, "crop.jpg");
+  const fileResult = await crop(source, region, destination);
+  assert.deepEqual(readFileSync(destination), bufferResult.bytes);
+  assert.equal(fileResult.width, bufferResult.result.width);
+  assert.equal(fileResult.height, bufferResult.result.height);
+
+  const memoryOnly = await crop(source, region);
+  assert.deepEqual(memoryOnly.bytes, bufferResult.bytes);
 });
