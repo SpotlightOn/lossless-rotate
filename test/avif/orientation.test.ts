@@ -12,9 +12,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-
-import { readAvifOrientation, setAvifOrientation, writeAvifOrientation } from "../../src/avif/orientation.ts";
 import { avifLayout } from "../../src/avif/item.ts";
+import { readAvifOrientation, setAvifOrientation, writeAvifOrientation } from "../../src/avif/orientation.ts";
 import { readOrientationFromFile } from "../../src/file.ts";
 import { bytesOf, differingOffsets, errorCodeOf, errorCodeOfAsync, pathOf } from "../core/helpers.ts";
 import {
