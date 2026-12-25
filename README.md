@@ -1,7 +1,7 @@
 # @chimok/lossless-rotate
 
 [![CI](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml)
-[![Coverage](./.github/badges/coverage.svg)](https://github.com/SpotlightOn/lossless-rotate/actions/workflows/ci.yml)
+[![Coverage Status](https://img.shields.io/coveralls/github/SpotlightOn/lossless-rotate/main?logo=coveralls)](https://coveralls.io/github/SpotlightOn/lossless-rotate?branch=main)
 [![Socket](https://badge.socket.dev/npm/package/@chimok/lossless-rotate)](https://socket.dev/npm/package/@chimok/lossless-rotate)
 [![npm](https://img.shields.io/npm/v/@chimok/lossless-rotate)](https://www.npmjs.com/package/@chimok/lossless-rotate)
 [![Node](https://img.shields.io/badge/node-%E2%89%A524-brightgreen)](https://nodejs.org)
@@ -377,7 +377,7 @@ offsets, and whether `meta` had to be rebuilt).
 ```sh
 pnpm build          # tsc -p tsconfig.build.json -> dist/
 pnpm test           # node --test  (131 tests)
-pnpm run coverage   # node --test under V8 coverage -> coverage/lcov.info + badge
+pnpm run coverage   # node --test under V8 coverage -> coverage/lcov.info
 pnpm run typecheck  # tsc --noEmit
 pnpm run lint       # biome check .
 pnpm run lint:fix   # biome check --write .   (formats and sorts imports)
@@ -389,9 +389,7 @@ format-specific suites, and `test/fixtures/` is the corpus both read.
 
 Linting and formatting use [Biome](https://biomejs.dev); the configuration is in `biome.json`.
 
-Coverage runs on Node's own test runner (`scripts/coverage.mjs`), so there is no coverage dependency and
-no badge service. It writes `coverage/lcov.info` and refreshes the committed badge in
-`.github/badges/coverage.svg`; CI warns when the badge is stale and fails below the script's thresholds.
+Coverage runs on Node's own test runner (`scripts/coverage.mjs`) and writes `coverage/lcov.info`. CI uploads it to Coveralls and fails below the script's thresholds.
 
 The published package is built with `pnpm run build` (`tsc -p tsconfig.build.json`) into `dist/`:
 JavaScript plus `.d.ts`, with the relative `.ts` import specifiers rewritten to `.js`. Shipping the
